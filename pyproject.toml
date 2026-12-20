@@ -1,0 +1,31 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "jupyter-org"
+version = "0.1.0"
+description = "Open Org-mode files as Jupyter notebooks, parsed directly (no .ipynb, no conversion step)"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["jupyter_server>=2.0", "nbformat>=5.0"]
+
+[project.optional-dependencies]
+test = ["pytest", "pytest-asyncio"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["jupyter_org"]
+
+[tool.hatch.build.targets.wheel.shared-data]
+"jupyter_org/labextensions" = "share/jupyter/labextensions"
+"jupyter-config/jupyter_server_config.d/jupyter_org.json" = "etc/jupyter/jupyter_server_config.d/jupyter_org.json"
+
+[tool.uv]
+# Rebuild when the package, its config or the built labextension change
+# (by default uv only watches pyproject.toml for local directory installs).
+cache-keys = [
+  { file = "pyproject.toml" },
+  { file = "jupyter_org/**/*.py" },
+  { file = "jupyter-config/**/*.json" },
+  { file = "jupyter_org/labextensions/jupyter-org/package.json" },
+]

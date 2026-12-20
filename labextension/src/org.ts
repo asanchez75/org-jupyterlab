@@ -1,0 +1,147 @@
+/**
+ * Org -> HTML for the prose (markdown) cells of Org notebooks.
+ *
+ * Exposed as an IMarkdownParser, so JupyterLab's own markdown pipeline does
+ * the rest: math is protected before parsing and typeset afterwards, the
+ * HTML is sanitized (cell content is untrusted), relative links/images are
+ * resolved, and headings get anchors and collapse buttons.
+ */
+import { unified } from 'unified';
+import uniorgParse from 'uniorg-parse';
+import uniorg2rehype from 'uniorg-rehype';
+import rehypeStringify from 'rehype-stringify';
+import type { Root, Element, ElementContent } from 'hast';
+import type { IEditorLanguageRegistry } from '@jupyterlab/codemirror';
+
+/** Keywords shown prominently; every other #+KEY: line is shown dimmed. */
+const PROMINENT = new Set(['TITLE', 'SUBTITLE', 'AUTHOR', 'DATE']);
+
+function el(
+  tagName: string,
+  className: string[],
+  children: ElementContent[]
+): Element {
+  return { type: 'element', tagName, properties: { className }, children };
+}
+
+function text(value: string): ElementContent {
+  return { type: 'text', value };
+}
+
+/** `file:` links are plain relative paths for JupyterLab's URL resolver. */
+function fixFileLinks() {
+  const walk = (node: Root | Element) => {
+    for (const child of node.children) {
+      if (child.type !== 'element') {
+        continue;
+      }
+      const props = child.properties ?? {};
+      for (const attr of ['src', 'href']) {
+        const v = props[attr];
+        if (typeof v === 'string' && v.startsWith('file:')) {
+          props[attr] = v.slice('file:'.length);
+        }
+      }
+      walk(child);
+    }
+  };
+  return (tree: Root) => walk(tree);
+}
+
+const processor = unified()
+  .use(uniorgParse)
+  .use(uniorg2rehype, {
+    handlers: {
+      // ox-html exports example blocks as <pre class="example">; uniorg uses
+      // a <div>, which would collapse the block's whitespace.
+      'example-block'(org) {
+        // Org strips the escape commas of ",*" / ",#+" lines (manual,
+        // "Literal Examples"); uniorg does it for src blocks only.
+        const value = org.value.replace(/^([ \t]*),(,*(?:\*|#\+))/gm, '$1$2');
+        return el('pre', ['example'], [text(value)]);
+      },
+      keyword(org) {
+        const key = org.key.toUpperCase();
+        if (key === 'HTML') {
+          // raw HTML, as Org export does; sanitized by JupyterLab
+          return { type: 'raw', value: org.value } as any;
+        }
+        if (key === 'TITLE') {
+          return el('div', ['org-title'], [text(org.value)]);
+        }
+        return el(
+          'div',
+          ['org-keyword', PROMINENT.has(key) ? 'org-prominent' : 'org-dim'],
+          [
+            el('span', ['org-keyword-key'], [text(key.toLowerCase())]),
+            text(' ' + org.value)
+          ]
+        );
+      }
+    }
+  })
+  .use(fixFileLinks)
+  .use(rehypeStringify, { allowDangerousHtml: true });
+
+/** Convert Org text to (unsanitized) HTML. */
+export function orgToHtml(source: string): string {
+  return String(processor.processSync(source));
+}
+
+/** Org headlines (`* Title`, `** TODO Sub :tag:`) with their 0-based line. */
+export function orgHeadingTokens(source: string): { line: number; raw: string }[] {
+  const tokens: { line: number; raw: string }[] = [];
+  let inBlock = false;
+  source.split('\n').forEach((raw, line) => {
+    if (/^[ \t]*#\+begin_/i.test(raw)) {
+      inBlock = true;
+    } else if (/^[ \t]*#\+end_/i.test(raw)) {
+      inBlock = false;
+    } else if (!inBlock && /^\*+[ \t]/.test(raw)) {
+      tokens.push({ line, raw });
+    }
+  });
+  return tokens;
+}
+
+/**
+ * Syntax-highlight src-block listings (<pre class="src-block"><code
+ * class="language-x">) with JupyterLab's own highlighter, as Org export
+ * fontifies them. Languages it does not know stay plain.
+ */
+async function highlightListings(
+  html: string,
+  languages: IEditorLanguageRegistry
+): Promise<string> {
+  if (!html.includes('language-')) {
+    return html;
+  }
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const codes = doc.querySelectorAll<HTMLElement>('pre.src-block > code[class^="language-"]');
+  for (const code of Array.from(codes)) {
+    const name = code.className.replace(/^language-/, '').replace(/^jupyter-/, '');
+    const spec = languages.findBest(name, false);
+    if (!spec) {
+      continue;
+    }
+    const target = document.createElement('code');
+    target.className = code.className;
+    await languages.highlight(code.textContent ?? '', spec, target);
+    code.replaceWith(target);
+  }
+  return doc.body.innerHTML;
+}
+
+/**
+ * Drop-in replacement for JupyterLab's markdown parser: `render` draws the
+ * cell, `getHeadingTokens` feeds heading collapse and the table of contents.
+ */
+export function createOrgParser(languages: IEditorLanguageRegistry | null) {
+  return {
+    render: async (source: string): Promise<string> => {
+      const html = orgToHtml(source);
+      return languages ? highlightListings(html, languages) : html;
+    },
+    getHeadingTokens: async (source: string) => orgHeadingTokens(source)
+  };
+}

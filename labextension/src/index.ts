@@ -1,0 +1,195 @@
+/**
+ * Make JupyterLab open `.org` files with the notebook editor.
+ *
+ * All the Org parsing happens on the server (jupyter_org.OrgContentsManager);
+ * this plugin only declares an "org-notebook" file type whose content is
+ * fetched as a notebook, and a notebook widget factory that is the default
+ * viewer for it. "Open With > Editor" still gives the raw Org text.
+ */
+import {
+  JupyterFrontEnd,
+  JupyterFrontEndPlugin
+} from '@jupyterlab/application';
+import {
+  createToolbarFactory,
+  IToolbarWidgetRegistry
+} from '@jupyterlab/apputils';
+import { IEditorServices } from '@jupyterlab/codeeditor';
+import {
+  INotebookTracker,
+  INotebookWidgetFactory,
+  Notebook,
+  NotebookPanel,
+  NotebookTracker,
+  NotebookWidgetFactory
+} from '@jupyterlab/notebook';
+import { IRenderMimeRegistry } from '@jupyterlab/rendermime';
+import { MarkdownCell, RawCell } from '@jupyterlab/cells';
+import { createOrgParser } from './org';
+import { ORG_MIME, orgLanguageSupport } from './orgmode';
+import { IEditorLanguageRegistry } from '@jupyterlab/codemirror';
+import { ISettingRegistry } from '@jupyterlab/settingregistry';
+import { ITranslator, nullTranslator } from '@jupyterlab/translation';
+
+const FILE_TYPE = 'org-notebook';
+
+/**
+ * Builds Org notebook cells. Identical to the stock factory except that
+ * prose (markdown) cells get a rendermime registry whose markdown parser
+ * is the Org parser. Code-cell outputs keep the stock registry, so a
+ * `text/markdown` output from the kernel is still rendered as Markdown.
+ */
+class OrgContentFactory extends NotebookPanel.ContentFactory {
+  constructor(
+    options: Notebook.ContentFactory.IOptions,
+    private readonly _orgRendermime: IRenderMimeRegistry
+  ) {
+    super(options);
+  }
+
+  createMarkdownCell(options: MarkdownCell.IOptions): MarkdownCell {
+    const org = options.model.getMetadata('org') as { kind?: string } | undefined;
+    if (org?.kind === 'markdown-src') {
+      // A `#+begin_src markdown` block: real Markdown, rendered and edited
+      // as Markdown (stock renderer and highlighter); the server keeps the
+      // #+begin_src/#+end_src lines out of the cell and restores them.
+      const cell = super.createMarkdownCell(options);
+      cell.addClass('jp-OrgMarkdownBlock');
+      return cell;
+    }
+    const cell = super.createMarkdownCell({
+      ...options,
+      rendermime: this._orgRendermime
+    });
+    // Edit prose cells with Org highlighting. The cell model's mimeType
+    // only drives the editor; it is not saved to the file.
+    cell.model.mimeType = ORG_MIME;
+    return cell;
+  }
+
+  createRawCell(options: RawCell.IOptions): RawCell {
+    // Raw cells of Org notebooks hold verbatim src blocks in other
+    // languages (sh, R...): highlight them as Org, with the nested language.
+    const cell = super.createRawCell(options);
+    cell.model.mimeType = ORG_MIME;
+    return cell;
+  }
+}
+const FACTORY = 'Org Notebook';
+
+const plugin: JupyterFrontEndPlugin<void> = {
+  id: 'jupyter-org:plugin',
+  description: 'Open Org files as notebooks.',
+  autoStart: true,
+  requires: [
+    INotebookWidgetFactory,
+    INotebookTracker,
+    IRenderMimeRegistry,
+    IEditorServices
+  ],
+  optional: [
+    IToolbarWidgetRegistry,
+    ISettingRegistry,
+    ITranslator,
+    IEditorLanguageRegistry
+  ],
+  activate: (
+    app: JupyterFrontEnd,
+    notebookFactory: NotebookWidgetFactory.IFactory,
+    tracker: INotebookTracker,
+    rendermime: IRenderMimeRegistry,
+    editorServices: IEditorServices,
+    toolbarRegistry: IToolbarWidgetRegistry | null,
+    settingRegistry: ISettingRegistry | null,
+    translator: ITranslator | null,
+    languages: IEditorLanguageRegistry | null
+  ) => {
+    translator = translator ?? nullTranslator;
+    // Org highlighting, for prose cells and for .org files in the text editor.
+    languages?.addLanguage({
+      name: 'org',
+      displayName: 'Org',
+      mime: ORG_MIME,
+      extensions: ['org'],
+      support: orgLanguageSupport
+    });
+    app.docRegistry.addFileType({
+      name: FILE_TYPE,
+      displayName: 'Org notebook',
+      extensions: ['.org'],
+      mimeTypes: ['text/x-org'],
+      contentType: 'notebook',
+      fileFormat: 'json',
+      icon: app.docRegistry.getFileType('notebook')?.icon
+    });
+
+    const toolbarFactory =
+      toolbarRegistry && settingRegistry
+        ? createToolbarFactory(
+            toolbarRegistry,
+            settingRegistry,
+            'Notebook', // reuse the regular notebook toolbar items
+            '@jupyterlab/notebook-extension:panel',
+            translator
+          )
+        : undefined;
+
+    const contentFactory = new OrgContentFactory(
+      { editorFactory: editorServices.factoryService.newInlineEditor },
+      rendermime.clone({ markdownParser: createOrgParser(languages) })
+    );
+
+    const factory = new NotebookWidgetFactory({
+      name: FACTORY,
+      label: FACTORY,
+      fileTypes: [FILE_TYPE],
+      defaultFor: [FILE_TYPE],
+      modelName: 'notebook',
+      preferKernel: true,
+      canStartKernel: true,
+      rendermime,
+      contentFactory,
+      editorConfig: notebookFactory.editorConfig,
+      notebookConfig: notebookFactory.notebookConfig,
+      mimeTypeService: editorServices.mimeTypeService,
+      toolbarFactory,
+      translator
+    });
+    app.docRegistry.addWidgetFactory(factory);
+
+    // Register panels with the notebook tracker so that every notebook
+    // command (run cell, restart kernel, shortcuts...) applies to them.
+    factory.widgetCreated.connect((_, panel) => {
+      void (tracker as NotebookTracker).add(panel);
+    });
+
+    // The notebook tracker saves every panel it holds in the workspace with
+    // the stock factory name ("Notebook" is hard-coded in
+    // @jupyterlab/notebook-extension), so a page reload reopens .org files in
+    // the stock viewer, which renders Org prose as Markdown. The registry
+    // never offers that viewer for .org files (it is not registered for this
+    // file type), so a stock panel on an .org path can only come from layout
+    // restore: replace it with the Org viewer.
+    notebookFactory.widgetCreated.connect((_, stock) => {
+      const path = stock.context.path;
+      const isOrg = app.docRegistry
+        .getFileTypesForPath(path)
+        .some(ft => ft.name === FILE_TYPE);
+      if (!isOrg) {
+        return;
+      }
+      void app.commands
+        .execute('docmanager:open', { path, factory: FACTORY })
+        .then((org: NotebookPanel | undefined) => {
+          stock.dispose();
+          // Disposing the stock panel removes the workspace entry it shared
+          // with the Org panel (both are keyed by path); write it back.
+          if (org) {
+            void (tracker as NotebookTracker).save(org);
+          }
+        });
+    });
+  }
+};
+
+export default plugin;

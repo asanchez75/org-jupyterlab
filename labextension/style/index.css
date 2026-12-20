@@ -1,0 +1,71 @@
+/* Org prose cells (jupyter-org) */
+.jp-RenderedMarkdown .org-title {
+  font-size: var(--jp-content-font-size5, 2em);
+  font-weight: bold;
+  margin: 0.2em 0 0.4em;
+}
+.jp-RenderedMarkdown .org-keyword {
+  font-size: var(--jp-content-font-size1, 0.9em);
+  line-height: 1.5;
+}
+.jp-RenderedMarkdown .org-keyword.org-dim {
+  color: var(--jp-ui-font-color3);
+  font-family: var(--jp-code-font-family);
+}
+.jp-RenderedMarkdown .org-keyword-key {
+  color: var(--jp-ui-font-color2);
+  font-variant: small-caps;
+}
+.jp-RenderedMarkdown .todo-keyword {
+  font-weight: bold;
+  color: var(--jp-error-color1);
+}
+.jp-RenderedMarkdown .todo-keyword.DONE {
+  color: var(--jp-success-color1);
+}
+.jp-RenderedMarkdown .timestamp {
+  color: var(--jp-ui-font-color2);
+  font-family: var(--jp-code-font-family);
+}
+.jp-RenderedMarkdown pre.fixed-width {
+  background: var(--jp-layout-color2);
+}
+.jp-RenderedMarkdown .tags {
+  float: right;
+  font-size: var(--jp-content-font-size1, 0.9em);
+  font-weight: normal;
+}
+.jp-RenderedMarkdown .tag {
+  font-family: var(--jp-code-font-family);
+  color: var(--jp-ui-font-color2);
+  background: var(--jp-layout-color2);
+  border-radius: 3px;
+  padding: 0 4px;
+  margin-left: 4px;
+}
+
+/* `#+begin_src markdown` blocks shown as Markdown cells */
+.jp-OrgMarkdownBlock .jp-InputArea {
+  border-left: 3px solid var(--jp-border-color2);
+}
+.jp-OrgMarkdownBlock .jp-InputPrompt::after {
+  content: 'md';
+  font-family: var(--jp-code-font-family);
+  font-size: var(--jp-code-font-size);
+  color: var(--jp-ui-font-color3);
+}
+
+/* Org blocks rendered as ox-html does */
+.jp-RenderedMarkdown div.center {
+  text-align: center;
+}
+.jp-RenderedMarkdown pre.verse {
+  font-family: var(--jp-content-font-family);
+  background: none;
+  border: none;
+}
+.jp-RenderedMarkdown pre.src-block,
+.jp-RenderedMarkdown pre.example {
+  white-space: pre;
+  overflow-x: auto;
+}

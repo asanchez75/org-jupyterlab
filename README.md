@@ -1,0 +1,221 @@
+# jupyter-org
+
+A Jupyter server and JupyterLab extension that opens Org-mode files as
+notebooks. The `.org` file is the only file: there is no `.ipynb` and no sync
+step. The server parses Org when a notebook is opened and writes Org when it
+is saved, so the same file can be edited in Emacs (emacs-jupyter) and in
+JupyterLab or Notebook 7.
+
+```
+Emacs (emacs-jupyter) ──edits──▶  notes.org  ◀──opens/saves── JupyterLab
+                                      │
+                                      └── .ob-jupyter/<sha1>.png   (image outputs)
+```
+
+## Requirements
+
+- JupyterLab 4 or Jupyter Notebook 7
+- Node.js and npm, to build the browser extension
+- Emacs with Org, only for the comparison tests
+
+## Install
+
+### 1. Build the browser extension
+
+The built extension is not committed. Build it once after cloning, and again
+after changing the TypeScript. The build needs JupyterLab on `PATH`:
+
+```sh
+cd labextension && npm install && npm run build && cd ..
+```
+
+This writes `jupyter_org/labextensions/jupyter-org/`.
+
+### 2. Install the package
+
+In the commands below, `<repo>` is the path to your clone. An installed package
+enables itself through `etc/jupyter/jupyter_server_config.d/jupyter_org.json`
+and installs the browser extension, so no flags are needed.
+
+Into an existing environment (pip, conda, venv):
+
+```sh
+pip install <repo>
+```
+
+One-off, with uv (a cached throwaway environment):
+
+```sh
+uv run --no-project --with jupyterlab --with <repo> jupyter lab
+uv run --no-project --with notebook   --with <repo> jupyter notebook
+```
+
+Add `--with <package>` for libraries your code needs, e.g. `--with matplotlib`.
+
+As permanent commands, with uv tool:
+
+```sh
+uv tool install --with <repo> --with-executables-from notebook jupyterlab
+```
+
+This puts `jupyter-lab` and `jupyter-notebook` on `PATH`, but not `jupyter`.
+After updating the clone, run the same command with `--force`.
+
+### Alternative: run from the clone without installing
+
+Point an existing JupyterLab 4 or Notebook 7 at the clone:
+
+```sh
+REPO=/path/to/jupyter-org
+PYTHONPATH="$REPO" jupyter lab \
+  --ServerApp.jpserver_extensions="{'jupyter_org': True}" \
+  --LabApp.extra_labextensions_path="$REPO/jupyter_org/labextensions"
+```
+
+| Setting                                 | Purpose                                                |
+|-----------------------------------------|--------------------------------------------------------|
+| `PYTHONPATH`                            | makes the `jupyter_org` package importable             |
+| `--ServerApp.jpserver_extensions=...`   | enables the server extension (`.org` served as notebooks) |
+| `--LabApp.extra_labextensions_path=...` | loads the browser extension (Org rendering, highlighting) |
+
+- Give `extra_labextensions_path` as a bare path. A bracketed list such as
+  `"['...']"` is read as one literal string and the extension silently does
+  not load.
+- The path is the `labextensions` directory that contains `jupyter-org/`, not
+  `jupyter-org/` itself.
+- For Notebook 7, use `jupyter notebook` and `--JupyterNotebookApp.` instead
+  of `--LabApp.`.
+- Kernels started by this server inherit `PYTHONPATH`.
+
+As a shell function:
+
+```sh
+jorg() {
+  local REPO=/path/to/jupyter-org
+  PYTHONPATH="$REPO${PYTHONPATH:+:$PYTHONPATH}" jupyter lab \
+    --ServerApp.jpserver_extensions="{'jupyter_org': True}" \
+    --LabApp.extra_labextensions_path="$REPO/jupyter_org/labextensions" "$@"
+}
+```
+
+### Check that it is active
+
+The server log should contain:
+
+```
+jupyter_org | extension was successfully linked.
+jupyter_org: serving .org files as notebooks (on AsyncLargeFileManager)
+```
+
+## Usage
+
+- Jupyter serves the directory it is started in. Use
+  `--ServerApp.root_dir=DIR` to serve another one; files outside it cannot be
+  opened.
+- Double-click an `.org` file to open it as a notebook. *Open With → Editor*
+  shows the raw Org text.
+- The kernel is the one named by `:kernel` in the file's header arguments. It
+  must exist as a kernelspec (`jupyter kernelspec list`); otherwise JupyterLab
+  falls back to `python3` or asks.
+- JupyterLab does not reload a file changed on disk. After saving in Emacs,
+  reload the notebook from disk (File menu) before editing it in the browser,
+  or one side overwrites the other.
+- JupyterLab does not display SVG outputs of untrusted notebooks, and a
+  notebook opened from an `.org` file starts untrusted. Use PNG outputs, or
+  re-run the cell in JupyterLab.
+- If another contents manager is configured (`c.ServerApp.contents_manager_class`),
+  Org support is layered on top of it. It must be file-based; otherwise the
+  extension logs a warning and stays off. Layering on Jupytext is untested.
+- To disable the extension for one launch:
+  `--ServerApp.jpserver_extensions="{'jupyter_org': False}"`.
+
+## Development
+
+```sh
+uv venv .venv && uv pip install --python .venv/bin/python -e '.[test]' jupyterlab ipykernel
+cd labextension && npm install && PATH=../.venv/bin:$PATH npm run build && cd ..
+ln -sfn "$PWD/jupyter_org/labextensions/jupyter-org" .venv/share/jupyter/labextensions/jupyter-org
+.venv/bin/jupyter lab --ServerApp.jpserver_extensions="{'jupyter_org': True}"
+```
+
+An editable install does not install the `etc/jupyter` config file, so the
+extension is enabled on the command line.
+
+- TypeScript changes: `npm run build` in `labextension/`, then reload the page.
+- Python changes: restart the server.
+
+## Mapping
+
+The mapping follows Org's own element model (Org manual: "Blocks",
+"Literal Examples", "Structure of Code Blocks", "Comment Lines"; `org-element`):
+
+| Org                                              | Notebook                                                                                           |
+|--------------------------------------------------|----------------------------------------------------------------------------------------------------|
+| `#+begin_src <kernel lang>` that Babel evaluates | code cell (de-indented, comma-unescaped)                                                           |
+| `#+RESULTS:` after it                            | outputs (`: text`, `#+begin_example`, `[[file:x.png]]`, `#+begin_export html`, `:results:` drawer) |
+| `#+begin_src markdown` (no `#+RESULTS:`)         | Markdown cell, body only, rendered as Markdown                                                     |
+| everything else                                  | Org text in markdown cells (split at headlines), rendered as Org's HTML export does                |
+
+"Everything else" covers the following:
+- **Not evaluated by Babel:** `:eval no`/`never` (on the block or in
+  `#+PROPERTY: header-args`) and blocks under a `COMMENT` headline. These
+  are not executable cells.
+- **src blocks with no language or another language:** shown as literal
+  listings, highlighted when JupyterLab knows the language.
+- **Other block types:**
+  - `example` → literal text
+  - `quote`, `center`, `verse` → formatted text
+  - `comment` → hidden
+  - `export html` → sanitized HTML; other export back ends are hidden
+  - special blocks (`#+begin_note`) → `<div>`
+  - `COMMENT` subtrees → hidden in the rendered view (Org does not export them)
+
+The `#+begin_…` lines show only while editing, as they do in Emacs.
+
+The kernel language is the most common `jupyter-*` src language (otherwise
+`python`). The kernel name comes from `:kernel` in the header args.
+
+**Lossless unless edited:** the metadata holds every byte the notebook model
+can't represent. Any part you didn't change in Jupyter is written back
+exactly as it was, and outputs equal to the existing `#+RESULTS:` keep their
+original text.
+
+## Org rendering in JupyterLab
+
+Prose cells of Org notebooks are rendered as Org (headlines, TODO keywords,
+tags, emphasis, links, lists, tables, blocks, `#+TITLE`, LaTeX) with
+[uniorg](https://github.com/rasendubi/uniorg). Only these cells use it:
+JupyterLab still sanitizes the HTML and typesets math, and kernel Markdown
+outputs are not affected. Org headings collapse like Markdown headings.
+
+Prose cells and `.org` files opened with *Open With → Editor* get Org syntax
+highlighting in the current theme's colours. Src blocks are highlighted in
+their own language: Python (`python`, `jupyter-python`, `ipython`), shell, R,
+Julia, SQL, JavaScript, Emacs Lisp, C/C++/Java, YAML and Markdown.
+
+## Configuration
+
+In `jupyter_server_config.py` (the values shown are the defaults):
+
+```python
+c.OrgContentsManager.org_extensions = [".org"]
+c.OrgContentsManager.org_output_dir = ".ob-jupyter"
+c.OrgContentsManager.org_default_to_notebook = True
+```
+
+| Option                    | Meaning                                                  |
+|---------------------------|----------------------------------------------------------|
+| `org_extensions`          | file extensions handled as Org                           |
+| `org_output_dir`          | directory where image outputs are written                |
+| `org_default_to_notebook` | list Org files as notebooks (`False`: as plain files)    |
+
+Servers that use the synchronous contents manager get `SyncOrgContentsManager`.
+
+## Tests
+
+```sh
+.venv/bin/python -m pytest -q tests
+```
+
+Tests that compare the parser with Emacs Org Babel (`tests/org_oracle.el`) are
+skipped when `emacs` is not installed.
