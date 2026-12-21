@@ -184,10 +184,12 @@ class OrgContentFactory extends NotebookPanel.ContentFactory {
 const FACTORY = 'Org Notebook';
 
 /**
- * What the Org file stores of a notebook: cells (type, text, Org metadata,
- * outputs without execution counts) and the notebook's Org metadata.
- * Kernel metadata (kernelspec, language_info), cell ids and execution
- * counts are not written to Org.
+ * What saving an Org notebook persists: what the Org file stores (cells'
+ * type, text, Org metadata and outputs without execution counts, and the
+ * notebook's Org metadata) and whether its code cells are trusted, which the
+ * server records by signing the file (jupyter_org.manager). Kernel metadata
+ * (kernelspec, language_info), cell ids and execution counts are not
+ * written to Org.
  */
 function orgFingerprint(model: INotebookModel): string {
   const nb = model.toJSON() as nbformat.INotebookContent;
@@ -202,7 +204,8 @@ function orgFingerprint(model: INotebookModel): string {
       c.cell_type,
       c.source,
       (c.metadata as any)?.org ?? null,
-      outputs(c)
+      outputs(c),
+      c.cell_type === 'code' && !!(c.metadata as any)?.trusted
     ])
   });
 }

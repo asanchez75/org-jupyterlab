@@ -169,9 +169,10 @@ Servers that use the synchronous contents manager get `SyncOrgContentsManager`.
 - JupyterLab does not reload a file changed on disk. After saving in Emacs,
   reload the notebook from disk (File menu) before editing it in the browser,
   or one side overwrites the other.
-- JupyterLab does not display SVG outputs of untrusted notebooks, and a
-  notebook opened from an `.org` file starts untrusted. Use PNG outputs, or
-  re-run the cell in JupyterLab.
+- JupyterLab does not display SVG outputs of untrusted notebooks, and runs
+  no scripts in their HTML. An `.org` file with such results starts
+  untrusted: run *Trust Notebook* from the command palette
+  (`Ctrl+Shift+C`; see [Trust](#trust)).
 
 ### What becomes a cell
 
@@ -268,8 +269,27 @@ original text.
 
 **Unsaved state:** JupyterLab writes kernel metadata into a notebook when
 a kernel connects. Org never stores that, so an Org notebook only shows
-as unsaved when something written to the file has changed. Autosave
-therefore doesn't rewrite untouched files.
+as unsaved when something written to the file, or its trust, has changed.
+Autosave therefore doesn't rewrite untouched files.
+
+### Trust
+
+Jupyter's [trust model](https://jupyter-server.readthedocs.io/en/stable/operators/security.html)
+applies to Org files as to `.ipynb` files: saving a notebook whose outputs
+are all trusted (run in this JupyterLab, or trusted with *Trust Notebook*)
+records a signature in Jupyter's signature database, and a notebook whose
+signature matches opens trusted.
+
+An `.ipynb` is signed on its JSON; an Org file is signed on its bytes and
+those of the files its results link to (images). So:
+
+- trust survives closing and reopening the file, and a save that changes
+  nothing writes the same bytes;
+- any change made outside JupyterLab, to the Org text (an edit, a block run
+  in Emacs) or to a linked image, makes the file untrusted until you trust it
+  again, as for an `.ipynb` edited elsewhere;
+- `jupyter trust` (the command line tool) reads `.ipynb` JSON only: trust Org
+  files from JupyterLab, or with `POST /api/contents/<path>/trust`.
 
 ### Rendering and highlighting
 

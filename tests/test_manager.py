@@ -5,6 +5,7 @@ import json
 
 import nbformat
 import pytest
+from nbformat.sign import MemorySignatureStore, NotebookNotary
 
 from jupyter_org import OrgContentsManager, SyncOrgContentsManager
 
@@ -30,7 +31,10 @@ def cm(request, tmp_path):
     (tmp_path / "doc.org").write_text(ORG)
     (tmp_path / "plain.txt").write_text("x")
     nbformat.write(nbformat.v4.new_notebook(), tmp_path / "real.ipynb")
-    return request.param(root_dir=str(tmp_path))
+    m = request.param(root_dir=str(tmp_path))
+    # A throwaway signature database and key: never the user's.
+    m.notary = NotebookNotary(secret=b"test key", store_factory=MemorySignatureStore)
+    return m
 
 
 def test_org_is_served_as_notebook(cm):
@@ -100,3 +104,125 @@ def test_hash_is_of_the_org_bytes(cm, tmp_path):
     import hashlib
     model = run(cm.get("doc.org", require_hash=True))
     assert model["hash"] == hashlib.sha256((tmp_path / "doc.org").read_bytes()).hexdigest()
+
+
+# --------------------------------------------------------------------------
+# Trust: an Org file is signed on its bytes and those of the files it links to
+# --------------------------------------------------------------------------
+SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>'
+RICH = """#+begin_src jupyter-python
+1
+#+end_src
+
+#+RESULTS:
+[[file:pic.svg]]
+
+#+begin_src jupyter-python
+2
+#+end_src
+
+#+RESULTS:
+| a | b |
+"""
+
+
+@pytest.fixture
+def rich(cm, tmp_path):
+    (tmp_path / "pic.svg").write_bytes(SVG)
+    (tmp_path / "rich.org").write_text(RICH)
+    return cm
+
+
+def trusted(cm, path):
+    cells = [c for c in run(cm.get(path))["content"].cells if c.cell_type == "code"]
+    flags = {c.metadata.get("trusted") for c in cells}
+    assert len(flags) == 1, flags  # all marked, the same way
+    return flags.pop()
+
+
+def save_as_trusted(cm, path):
+    """What the browser saves after "Trust Notebook": JSON, cells trusted."""
+    nb = json.loads(json.dumps(run(cm.get(path))["content"]))
+    for c in nb["cells"]:
+        if c["cell_type"] == "code":
+            c["metadata"]["trusted"] = True
+    run(cm.save({"type": "notebook", "content": nb}, path))
+
+
+def test_rich_org_file_starts_untrusted(rich):
+    assert trusted(rich, "rich.org") is False
+
+
+def test_saving_untrusted_does_not_sign(rich):
+    nb = json.loads(json.dumps(run(rich.get("rich.org"))["content"]))
+    run(rich.save({"type": "notebook", "content": nb}, "rich.org"))
+    assert trusted(rich, "rich.org") is False
+
+
+def test_trust_survives_the_round_trip(rich, tmp_path):
+    save_as_trusted(rich, "rich.org")
+    assert (tmp_path / "rich.org").read_text() == RICH  # nothing else written
+    assert trusted(rich, "rich.org") is True
+    assert trusted(rich, "rich.org") is True  # cell ids differ on each read
+
+
+def test_editing_the_org_text_drops_trust(rich, tmp_path):
+    save_as_trusted(rich, "rich.org")
+    (tmp_path / "rich.org").write_text(RICH.replace("| a | b |", "| a | c |"))
+    assert trusted(rich, "rich.org") is False
+
+
+def test_changing_a_linked_file_drops_trust(rich, tmp_path):
+    save_as_trusted(rich, "rich.org")
+    (tmp_path / "pic.svg").write_bytes(SVG.replace(b'"4"', b'"5"'))
+    assert trusted(rich, "rich.org") is False
+
+
+def test_creating_a_missing_linked_file_drops_trust(rich, tmp_path):
+    (tmp_path / "pic.svg").unlink()
+    save_as_trusted(rich, "rich.org")
+    assert trusted(rich, "rich.org") is True
+    (tmp_path / "pic.svg").write_bytes(SVG)
+    assert trusted(rich, "rich.org") is False
+
+
+def test_output_written_on_save_is_covered(rich, tmp_path):
+    nb = json.loads(json.dumps(run(rich.get("rich.org"))["content"]))
+    code = [c for c in nb["cells"] if c["cell_type"] == "code"]
+    code[1]["outputs"] = [nbformat.v4.new_output(
+        "display_data", data={"image/svg+xml": SVG.decode()})]
+    for c in code:
+        c["metadata"]["trusted"] = True
+    run(rich.save({"type": "notebook", "content": nb}, "rich.org"))
+    assert trusted(rich, "rich.org") is True
+    [written] = (tmp_path / ".ob-jupyter").iterdir()
+    written.write_bytes(b"<svg/>")  # same content-addressed name
+    assert trusted(rich, "rich.org") is False
+
+
+def test_trust_notebook_signs_the_file_on_disk(rich):
+    run(rich.trust_notebook("rich.org"))
+    assert trusted(rich, "rich.org") is True
+
+
+def test_plain_output_notebook_is_signed_on_save(cm):
+    # As for .ipynb: no rich output, nothing to distrust.
+    nb = json.loads(json.dumps(run(cm.get("doc.org"))["content"]))
+    run(cm.save({"type": "notebook", "content": nb}, "doc.org"))
+    assert trusted(cm, "doc.org") is True
+
+
+def test_org_digest_cannot_collide_with_a_notebook_digest(rich):
+    # Same key and database as nbformat's notebook signatures.
+    nb = nbformat.v4.new_notebook()
+    stream = b"".join(__import__("nbformat.sign", fromlist=["x"]).yield_everything(nb))
+    assert stream[:1] != b"\0"  # Org digests start with a length prefix
+
+
+def test_ipynb_trust_unchanged(cm):
+    nb = nbformat.v4.new_notebook(cells=[nbformat.v4.new_code_cell(
+        "x", outputs=[nbformat.v4.new_output("display_data", data={"text/html": "<b>x</b>"})])])
+    run(cm.save({"type": "notebook", "content": nb}, "real.ipynb"))
+    assert trusted(cm, "real.ipynb") is False
+    run(cm.trust_notebook("real.ipynb"))
+    assert trusted(cm, "real.ipynb") is True

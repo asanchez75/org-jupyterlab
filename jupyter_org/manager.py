@@ -3,10 +3,22 @@
 Nothing is written to disk except the ``.org`` file itself and, when a cell
 produces an image, the image file (content-addressed, emacs-jupyter layout).
 No ``.ipynb`` is ever created.
+
+Trust. Jupyter trusts a notebook when the notary's signature database holds
+an HMAC of its content, stored when the user saves it with every output
+trusted. For ``.ipynb`` files that content is the notebook JSON. An Org file
+is signed on its own bytes instead: the Org text exactly as written, and the
+bytes of every file its results link to (images). A notebook rebuilt from Org
+cannot be signed, because what Org does not store (cell ids, execution counts,
+output metadata) differs on every read. The digest is checked against the
+bytes the notebook was parsed from, in the same read, and computed on save
+from the text just written, so neither side re-reads a file that may have
+changed in between.
 """
 
 from __future__ import annotations
 
+import hmac
 import os
 from pathlib import Path
 
@@ -23,6 +35,21 @@ from traitlets import Bool, List, Unicode
 from traitlets.config import Configurable
 
 from . import orgnb
+
+
+# Separates Org digests from those nbformat computes over notebook JSON (in
+# the same database): every field is length-prefixed, so the stream starts
+# with a zero byte, while nbformat's starts with a JSON key ("cells"...).
+_DIGEST_TAG = b"jupyter-org trust v1"
+
+
+def _recording(load: orgnb.Loader, seen: dict) -> orgnb.Loader:
+    """``load``, recording what it returned for each link target (None too)."""
+    def wrapped(target: str):
+        if target not in seen:
+            seen[target] = load(target)
+        return seen[target]
+    return wrapped
 
 
 class _OrgMixin(Configurable):
@@ -58,18 +85,103 @@ class _OrgMixin(Configurable):
                 orgnb.make_attacher(org_dir, root, self.org_output_dir))
 
     def _org_parse(self, text: str, os_path: str, capture_validation_error):
+        """Parse Org text, its code cells marked trusted if it is signed."""
         load, _ = self._org_io(os_path)
-        nb = orgnb.reads(text, load=load)
+        linked: dict = {}
+        nb = orgnb.reads(text, load=_recording(load, linked))
         if capture_validation_error is not None:
             try:
                 nbformat.validate(nb)
             except nbformat.ValidationError as e:
                 capture_validation_error["ValidationError"] = e
+        # Decided here, on the bytes just parsed: see mark_trusted_cells.
+        trusted = self.notary.store.check_signature(self._org_digest(text, linked),
+                                                    self.notary.algorithm)
+        if not trusted:
+            self.log.warning("Notebook %s is not trusted", os_path)
+        self.notary.mark_cells(nb, trusted)
         return nb
 
-    def _org_serialize(self, os_path: str, nb) -> str:
+    def _org_serialize(self, os_path: str, nb) -> tuple[str, dict]:
+        """The Org text of ``nb``, and the bytes of the files it links to.
+
+        The bytes are those this save wrote or compared with the notebook's
+        outputs, not a later read of the files.
+        """
         load, attach = self._org_io(os_path)
-        return orgnb.writes(nb, attach=attach, load=load)
+        linked: dict = {}
+
+        def attaching(data: bytes, *args) -> str:
+            target = attach(data, *args)
+            linked[target] = data
+            return target
+
+        text = orgnb.writes(nb, attach=attaching, load=_recording(load, linked))
+        # Links this save neither wrote nor compared (results left as they
+        # were): read them as a later load of the file will.
+        orgnb.reads(text, load=_recording(load, linked))
+        return text, linked
+
+    def _org_digest(self, text: str, linked: dict) -> str:
+        """HMAC, with the notary's key, of Org text and the files it links to."""
+        h = hmac.new(self.notary.secret, digestmod=self.notary.digestmod)
+
+        def put(part: bytes) -> None:
+            h.update(len(part).to_bytes(8, "big"))
+            h.update(part)
+
+        put(_DIGEST_TAG)
+        put(text.encode("utf-8"))
+        for target in sorted(linked):
+            data = linked[target]
+            put(target.encode("utf-8"))
+            put(b"\x00" if data is None else b"\x01" + data)  # missing / present
+        return h.hexdigest()
+
+    def _org_sign(self, text: str, linked: dict, path: str, *, _retrying: bool = False) -> None:
+        """Store the digest, recreating a corrupted store as check_and_sign does."""
+        try:
+            self.notary.store.store_signature(self._org_digest(text, linked),
+                                              self.notary.algorithm)
+        except Exception:
+            if _retrying:
+                raise
+            self.log.warning("Signature store for notebook %s is corrupted or unavailable; "
+                             "recreating the store.", path, exc_info=True)
+            self.notary.store = self.notary.store_factory()
+            self._org_sign(text, linked, path, _retrying=True)
+
+    def _org_write(self, os_path: str, nb) -> None:
+        """Write ``nb`` as Org; sign it if all its code cells are trusted."""
+        trusted = self.notary.check_cells(nb)  # as check_and_sign decides
+        text, linked = self._org_serialize(os_path, nb)
+        with self.atomic_writing(os_path, text=True, encoding="utf-8", newline="") as f:
+            f.write(text)
+        if trusted:
+            self._org_sign(text, linked, os_path)
+        else:
+            self.log.warning("Notebook %s is not trusted", os_path)
+
+    def _org_trust_text(self, os_path: str, path: str) -> None:
+        """Sign an Org file as it is on disk (explicit trust)."""
+        with open(os_path, "rb") as f:
+            text = f.read().decode("utf-8")
+        load, _ = self._org_io(os_path)
+        linked: dict = {}
+        orgnb.reads(text, load=_recording(load, linked))
+        self.log.warning("Trusting notebook %s", path)
+        self._org_sign(text, linked, path)
+
+    def check_and_sign(self, nb, path="", **kwargs):
+        # An Org notebook is signed once its text is written: _save_notebook.
+        if not self._is_org(path):
+            super().check_and_sign(nb, path, **kwargs)
+
+    def mark_trusted_cells(self, nb, path=""):
+        # An Org notebook is marked as it is parsed (_org_parse), from the
+        # bytes it was parsed from: checking here would read the file again.
+        if not self._is_org(path):
+            super().mark_trusted_cells(nb, path)
 
 
 class AsyncOrgMixin(_OrgMixin):
@@ -89,9 +201,12 @@ class AsyncOrgMixin(_OrgMixin):
     async def _save_notebook(self, os_path, nb, capture_validation_error=None):
         if not self._is_org(os_path):
             return await super()._save_notebook(os_path, nb, capture_validation_error)
-        text = self._org_serialize(os_path, nb)
-        with self.atomic_writing(os_path, text=True, encoding="utf-8", newline="") as f:
-            f.write(text)
+        self._org_write(os_path, nb)
+
+    async def trust_notebook(self, path):
+        if not self._is_org(path):
+            return await super().trust_notebook(path)
+        self._org_trust_text(self._get_os_path(path.strip("/")), path)
 
 
 class SyncOrgMixin(_OrgMixin):
@@ -111,9 +226,12 @@ class SyncOrgMixin(_OrgMixin):
     def _save_notebook(self, os_path, nb, capture_validation_error=None):
         if not self._is_org(os_path):
             return super()._save_notebook(os_path, nb, capture_validation_error)
-        text = self._org_serialize(os_path, nb)
-        with self.atomic_writing(os_path, text=True, encoding="utf-8", newline="") as f:
-            f.write(text)
+        self._org_write(os_path, nb)
+
+    def trust_notebook(self, path):
+        if not self._is_org(path):
+            return super().trust_notebook(path)
+        self._org_trust_text(self._get_os_path(path.strip("/")), path)
 
 
 class OrgContentsManager(AsyncOrgMixin, AsyncLargeFileManager):
