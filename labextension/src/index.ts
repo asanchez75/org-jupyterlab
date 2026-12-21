@@ -26,9 +26,14 @@ import {
   NotebookWidgetFactory,
   ToolbarItems
 } from '@jupyterlab/notebook';
-import { IRenderMimeRegistry } from '@jupyterlab/rendermime';
+import {
+  IRenderMimeRegistry,
+  RenderedHTMLCommon,
+  renderHTML
+} from '@jupyterlab/rendermime';
+import { IRenderMime } from '@jupyterlab/rendermime-interfaces';
 import { CodeCell, MarkdownCell, RawCell } from '@jupyterlab/cells';
-import { createOrgParser, IListingInfo } from './org';
+import { createOrgParser, IListingInfo, orgToHtml } from './org';
 import { ORG_MIME, orgLanguageSupport } from './orgmode';
 import { IEditorLanguageRegistry } from '@jupyterlab/codemirror';
 import { ISettingRegistry } from '@jupyterlab/settingregistry';
@@ -41,11 +46,49 @@ import { Widget } from '@lumino/widgets';
 
 const FILE_TYPE = 'org-notebook';
 
+/** Mime type of Org results (tables, lists...): see jupyter_org.orgnb. */
+const ORG_OUTPUT_MIME = 'text/org';
+
+/**
+ * Renders a `text/org` output (an Org results element, or a kernel's
+ * `display({"text/org": ...}, raw=True)`) as Org export would, e.g. an
+ * Org table as an HTML table. Untrusted outputs are sanitized, as for
+ * HTML and Markdown outputs.
+ */
+class RenderedOrg extends RenderedHTMLCommon {
+  constructor(options: IRenderMime.IRendererOptions) {
+    super(options);
+    this.addClass('jp-RenderedOrg');
+  }
+
+  render(model: IRenderMime.IMimeModel): Promise<void> {
+    return renderHTML({
+      host: this.node,
+      source: orgToHtml(String(model.data[this.mimeType] ?? '')),
+      trusted: model.trusted,
+      resolver: this.resolver,
+      sanitizer: this.sanitizer,
+      linkHandler: this.linkHandler,
+      shouldTypeset: this.isAttached,
+      latexTypesetter: this.latexTypesetter,
+      translator: this.translator
+    });
+  }
+}
+
+const orgRendererFactory: IRenderMime.IRendererFactory = {
+  safe: true, // the HTML is sanitized unless the output is trusted
+  mimeTypes: [ORG_OUTPUT_MIME],
+  defaultRank: 60, // ahead of text/plain (120), which Org results also carry
+  createRenderer: options => new RenderedOrg(options)
+};
+
 /**
  * Builds Org notebook cells. Identical to the stock factory except that
  * prose (markdown) cells get a rendermime registry whose markdown parser
- * is the Org parser. Code-cell outputs keep the stock registry, so a
- * `text/markdown` output from the kernel is still rendered as Markdown.
+ * is the Org parser. Code-cell outputs keep the stock registry (plus a
+ * `text/org` renderer), so a `text/markdown` output from the kernel is
+ * still rendered as Markdown.
  */
 interface IOrgCellMeta {
   kind?: string;
@@ -233,6 +276,10 @@ const plugin: JupyterFrontEndPlugin<void> = {
     languages: IEditorLanguageRegistry | null
   ) => {
     translator = translator ?? nullTranslator;
+    // Org results in code-cell outputs (`text/org`), in any notebook.
+    if (!rendermime.mimeTypes.includes(ORG_OUTPUT_MIME)) {
+      rendermime.addFactory(orgRendererFactory);
+    }
     // Org highlighting, for prose cells and for .org files in the text editor.
     languages?.addLanguage({
       name: 'org',
