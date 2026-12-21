@@ -1,5 +1,7 @@
-;;; Print, as JSON, the language, the body Org Babel would execute, and
-;;; whether Babel would evaluate it at all, for every src block of a file.  Usage: emacs -Q --batch -l org_oracle.el FILE
+;;; Ground truth from a real Org: for every src block Org itself parses,
+;;; print as JSON the language, the body Babel would execute, whether Babel
+;;; would evaluate it, and the resolved header arguments that matter to
+;;; Jupyter.  Usage: emacs -Q --batch [-L ORG-LISP-DIR] -l org_oracle.el FILE
 (require 'org)
 (require 'ob-core)
 (require 'json)
@@ -11,14 +13,23 @@
       (lambda (b)
         (save-excursion
           (goto-char (org-element-property :begin b))
-          (let ((info (org-babel-get-src-block-info 'no-eval)))
+          (let* ((info (org-babel-get-src-block-info 'no-eval))
+                 (params (nth 2 info)))
             (push (list (cons 'lang (or (nth 0 info) ""))
                         (cons 'value (string-trim-right (or (nth 1 info) "") "\n"))
                         ;; Babel's own rules: COMMENT subtrees and :eval no/never
                         (cons 'runs (if (or (org-in-commented-heading-p)
-                                            (member (cdr (assq :eval (nth 2 info)))
+                                            (member (cdr (assq :eval params))
                                                     '("no" "never")))
-                                        :json-false t)))
+                                        :json-false t))
+                        (cons 'kernel (let ((k (cdr (assq :kernel params))))
+                                        (and k (format "%s" k))))
+                        (cons 'var (if (seq-some (lambda (p) (and (eq (car p) :var) (cdr p))) params)
+                                       t :json-false))
+                        (cons 'prologue (if (or (cdr (assq :prologue params))
+                                                (cdr (assq :epilogue params)))
+                                            t :json-false))
+                        (cons 'noweb (if (org-babel-noweb-p params :eval) t :json-false)))
                   blocks))))))
   (princ (json-encode (vconcat (nreverse blocks)))))
 (setq command-line-args-left nil)

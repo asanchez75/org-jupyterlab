@@ -21,7 +21,8 @@ import {
   Notebook,
   NotebookPanel,
   NotebookTracker,
-  NotebookWidgetFactory
+  NotebookWidgetFactory,
+  ToolbarItems
 } from '@jupyterlab/notebook';
 import { IRenderMimeRegistry } from '@jupyterlab/rendermime';
 import { MarkdownCell, RawCell } from '@jupyterlab/cells';
@@ -29,7 +30,12 @@ import { createOrgParser } from './org';
 import { ORG_MIME, orgLanguageSupport } from './orgmode';
 import { IEditorLanguageRegistry } from '@jupyterlab/codemirror';
 import { ISettingRegistry } from '@jupyterlab/settingregistry';
-import { ITranslator, nullTranslator } from '@jupyterlab/translation';
+import {
+  ITranslator,
+  nullTranslator,
+  TranslationBundle
+} from '@jupyterlab/translation';
+import { Widget } from '@lumino/widgets';
 
 const FILE_TYPE = 'org-notebook';
 
@@ -76,6 +82,20 @@ class OrgContentFactory extends NotebookPanel.ContentFactory {
   }
 }
 const FACTORY = 'Org Notebook';
+
+/** A translator whose bundles return ``labels[msgid]`` for those msgids. */
+function relabel(translator: ITranslator, labels: Record<string, string>): ITranslator {
+  return {
+    languageCode: translator.languageCode,
+    load(domain: string): TranslationBundle {
+      const bundle = translator.load(domain);
+      const wrapped = Object.create(bundle) as TranslationBundle;
+      wrapped.__ = (msgid: string, ...args: any[]) =>
+        labels[msgid] ?? bundle.__(msgid, ...args);
+      return wrapped;
+    }
+  };
+}
 
 const plugin: JupyterFrontEndPlugin<void> = {
   id: 'jupyter-org:plugin',
@@ -134,6 +154,34 @@ const plugin: JupyterFrontEndPlugin<void> = {
           )
         : undefined;
 
+    // Prose cells hold Org, so the cell-type menu calls them "Org", not
+    // "Markdown" (JupyterLab's own switcher, with that one label changed).
+    const orgTranslator = relabel(translator, { Markdown: 'Org' });
+    const notebookToolbar = toolbarFactory;
+    const orgToolbarFactory = notebookToolbar
+      ? (panel: Widget) => {
+          const items = notebookToolbar(panel);
+          const ours = new WeakSet<Widget>();
+          const swap = () => {
+            for (let i = 0; i < items.length; i++) {
+              const item = items.get(i);
+              if (item.name === 'cellType' && !ours.has(item.widget)) {
+                const widget = ToolbarItems.createCellTypeItem(
+                  panel as NotebookPanel,
+                  orgTranslator
+                );
+                ours.add(widget);
+                items.set(i, { name: 'cellType', widget });
+                item.widget.dispose();
+              }
+            }
+          };
+          swap();
+          items.changed.connect(swap);
+          return items;
+        }
+      : undefined;
+
     const contentFactory = new OrgContentFactory(
       { editorFactory: editorServices.factoryService.newInlineEditor },
       rendermime.clone({ markdownParser: createOrgParser(languages) })
@@ -152,7 +200,7 @@ const plugin: JupyterFrontEndPlugin<void> = {
       editorConfig: notebookFactory.editorConfig,
       notebookConfig: notebookFactory.notebookConfig,
       mimeTypeService: editorServices.mimeTypeService,
-      toolbarFactory,
+      toolbarFactory: orgToolbarFactory,
       translator
     });
     app.docRegistry.addWidgetFactory(factory);

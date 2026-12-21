@@ -151,15 +151,31 @@ The mapping follows Org's own element model (Org manual: "Blocks",
 
 | Org                                              | Notebook                                                                                           |
 |--------------------------------------------------|----------------------------------------------------------------------------------------------------|
-| `#+begin_src <kernel lang>` that Babel evaluates | code cell (de-indented, comma-unescaped)                                                           |
+| `#+begin_src jupyter-<lang>` that Babel evaluates, unchanged | code cell (de-indented, comma-unescaped)                                                |
 | `#+RESULTS:` after it                            | outputs (`: text`, `#+begin_example`, `[[file:x.png]]`, `#+begin_export html`, `:results:` drawer) |
 | `#+begin_src markdown` (no `#+RESULTS:`)         | Markdown cell, body only, rendered as Markdown                                                     |
 | everything else                                  | Org text in markdown cells (split at headlines), rendered as Org's HTML export does                |
 
 "Everything else" covers the following:
-- **Not evaluated by Babel:** `:eval no`/`never` (on the block or in
-  `#+PROPERTY: header-args`) and blocks under a `COMMENT` headline. These
-  are not executable cells.
+- **Not a src block for Org:** text inside `example`, `export`, `comment`,
+  `verse` or `src` blocks and LaTeX environments, and a "block" with an
+  unescaped headline line before its `#+end_src`. Only blocks that
+  `org-element` parses count.
+- **Not evaluated by Babel:** `:eval no`/`never` and blocks under a `COMMENT`
+  headline. Header arguments are resolved as `ob-core` does: inherited
+  `header-args`/`header-args:<lang>` properties of the enclosing headings
+  (with `+` accumulation), `#+PROPERTY:` lines (with `header-args+`), the
+  begin line, then `#+header:` lines, later ones winning. `:eval` values
+  are case-sensitive, as in Babel (`:eval NO` runs).
+- **Run by Babel with a different body:** `:var`, `:prologue`/`:epilogue`,
+  and noweb references that `:noweb` expands during evaluation. Jupyter
+  would run the written text instead, with stale or missing values.
+- **Not a Jupyter language:** a plain `python` (or `sh`…) block runs in its
+  own process under Babel, not in a kernel. Only `jupyter-*` blocks, as
+  emacs-jupyter defines them, are code cells.
+
+  These blocks are not executable cells. Their listing shows a header line
+  (language and header arguments), so you can see why.
 - **src blocks with no language or another language:** shown as literal
   listings, highlighted when JupyterLab knows the language.
 - **Other block types:**
@@ -173,7 +189,20 @@ The mapping follows Org's own element model (Org manual: "Blocks",
 The `#+begin_…` lines show only while editing, as they do in Emacs.
 
 The kernel language is the most common `jupyter-*` src language (otherwise
-`python`). The kernel name comes from `:kernel` in the header args.
+`jupyter-python`). The kernel name is the resolved `:kernel` of the first
+block that runs.
+
+**Outputs** are written as emacs-jupyter writes them, in its priority
+order: `text/org`, SVG, JPEG, PNG, HTML, Markdown, LaTeX, then plain text.
+Output types Org can't hold (Plotly, widget views) are not stored, as in
+emacs-jupyter. A widget keeps only its text form.
+
+In Org notebooks, the cell-type menu calls prose cells **Org**, not
+"Markdown", because that's what they hold.
+
+The Emacs oracle (`tests/org_oracle.el`) checks these rules against real
+Org. To use the Org your Emacs loads instead of the built-in one, set
+`ORG_ORACLE_LOAD_PATH` (e.g. `~/.emacs.d/straight/build/org`).
 
 **Lossless unless edited:** the metadata holds every byte the notebook model
 can't represent. Any part you didn't change in Jupyter is written back

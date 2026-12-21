@@ -69,3 +69,17 @@
   white-space: pre;
   overflow-x: auto;
 }
+
+/* Header line of a listing: language and header arguments, as written. */
+.jp-RenderedHTMLCommon .org-src-listing {
+  margin-bottom: 1em;
+}
+.jp-RenderedHTMLCommon .org-src-header {
+  font-family: var(--jp-code-font-family);
+  font-size: var(--jp-ui-font-size0);
+  color: var(--jp-ui-font-color2);
+  padding: 0 0 2px 2px;
+}
+.jp-RenderedHTMLCommon .org-src-listing > pre {
+  margin-top: 0;
+}

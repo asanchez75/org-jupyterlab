@@ -1,0 +1,64 @@
+#+TITLE: Open issues: hands-on demo
+#+PROPERTY: header-args:jupyter-python :session demo :kernel python3
+
+Open this file in JupyterLab and run *Run → Run All Cells*. Nothing should
+print "SHOULD NOT RUN": those blocks are ones Emacs (Org Babel) would never
+execute, so they are listings, not cells. Blocks 3 and 4 would run with a
+different body in Emacs (=:var=, noweb), so they are listings too; their
+header line shows why. All code here is harmless: it only prints.
+
+* 1. A block "switched off" by wrapping it in an example block
+
+Org reads everything inside =#+begin_example= as plain text, so the
+inner src block does not exist for Babel.
+
+#+begin_example
+#+begin_src jupyter-python
+print("1. SHOULD NOT RUN (inside an example block)")
+#+end_src
+#+end_example
+
+* 2. A subtree that disables evaluation
+:PROPERTIES:
+:header-args: :eval no
+:END:
+
+The property drawer above tells Org not to run any block in this subtree.
+
+#+begin_src jupyter-python
+print("2. SHOULD NOT RUN (subtree :eval no)")
+#+end_src
+
+* 3. A variable passed with =:var=
+
+Some earlier, unrelated code happens to define an =x=:
+
+#+begin_src jupyter-python
+x = 99
+#+end_src
+
+#+name: base
+#+begin_src jupyter-python
+10
+#+end_src
+
+In Emacs, =x= is injected with the result of the =base= block (10).
+
+#+begin_src jupyter-python :var x=base
+print("3. x =", x)
+#+end_src
+
+* 4. A noweb reference
+
+#+name: helper
+#+begin_src jupyter-python
+def helper():
+    return "helper ran"
+#+end_src
+
+In Emacs, =<<helper>>= is replaced by the block above before running.
+
+#+begin_src jupyter-python :noweb yes
+<<helper>>
+print("4.", helper())
+#+end_src

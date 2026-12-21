@@ -17,30 +17,30 @@ CORPUS = {
     "empty": "",
     "only_newline": "\n",
     "no_final_newline": "* A\ntext",
-    "crlf": "* A\r\n\r\n#+begin_src python\r\nx = 1\r\n#+end_src\r\n",
+    "crlf": "* A\r\n\r\n#+begin_src jupyter-python\r\nx = 1\r\n#+end_src\r\n",
     "bom": "\ufeff#+TITLE: t\n",
     "leading_and_trailing_blanks": "\n\n* A\n\n\n",
-    "adjacent_blocks": "#+begin_src python\na\n#+end_src\n#+begin_src python\nb\n#+end_src\n",
-    "uppercase_and_args": "#+NAME: foo\n#+HEADER: :var x=1\n#+BEGIN_SRC python :results output :exports both\nprint(1)\n#+END_SRC\n\n#+RESULTS: foo\n: 1\n",
-    "escaped_lines": "#+begin_src python\n,* not a headline\n,#+end_src\n  ,*args, = f()\n,,*x\n#+end_src\n",
-    "indented_in_list": "- item\n  #+begin_src python\n    if x:\n        y()\n  #+end_src\n",
-    "unterminated": "#+begin_src python\nx = 1\n* Heading\n",
-    "foreign_language": "#+begin_src sh\nls\n#+end_src\n\n#+RESULTS:\n: a\n\n#+begin_src python\n1\n#+end_src\n",
+    "adjacent_blocks": "#+begin_src jupyter-python\na\n#+end_src\n#+begin_src jupyter-python\nb\n#+end_src\n",
+    "uppercase_and_args": "#+NAME: foo\n#+HEADER: :session s\n#+BEGIN_SRC jupyter-python :results output :exports both\nprint(1)\n#+END_SRC\n\n#+RESULTS: foo\n: 1\n",
+    "escaped_lines": "#+begin_src jupyter-python\n,* not a headline\n,#+end_src\n  ,*args, = f()\n,,*x\n#+end_src\n",
+    "indented_in_list": "- item\n  #+begin_src jupyter-python\n    if x:\n        y()\n  #+end_src\n",
+    "unterminated": "#+begin_src jupyter-python\nx = 1\n* Heading\n",
+    "foreign_language": "#+begin_src sh\nls\n#+end_src\n\n#+RESULTS:\n: a\n\n#+begin_src jupyter-python\n1\n#+end_src\n",
     "results_drawer": "#+begin_src jupyter-python\nprint(1); 2\n#+end_src\n\n#+RESULTS:\n:results:\n: 1\n: 2\n:end:\n",
-    "results_example": "#+begin_src python\nx\n#+end_src\n\n#+RESULTS:\n#+begin_example\na\n,* b\n#+end_example\n",
-    "results_table": "#+begin_src python\nx\n#+end_src\n\n#+RESULTS:\n| a | b |\n|---+---|\n| 1 | 2 |\n\ntext\n",
-    "empty_results": "#+begin_src python\nx\n#+end_src\n\n#+RESULTS:\n\n* Next\n",
-    "results_hash": "#+begin_src python :cache yes\nx\n#+end_src\n\n#+RESULTS[abc123]:\n: 1\n",
+    "results_example": "#+begin_src jupyter-python\nx\n#+end_src\n\n#+RESULTS:\n#+begin_example\na\n,* b\n#+end_example\n",
+    "results_table": "#+begin_src jupyter-python\nx\n#+end_src\n\n#+RESULTS:\n| a | b |\n|---+---|\n| 1 | 2 |\n\ntext\n",
+    "empty_results": "#+begin_src jupyter-python\nx\n#+end_src\n\n#+RESULTS:\n\n* Next\n",
+    "results_hash": "#+begin_src jupyter-python :cache yes\nx\n#+end_src\n\n#+RESULTS[abc123]:\n: 1\n",
     "src_without_lang": "#+begin_src\nfoo\n#+end_src\n",
-    "whitespace_only_lines": "text \n   \n\t\n#+begin_src python\nx\n   \ny\n#+end_src\n",
-    "example_containing_src": "#+begin_example\n,#+begin_src python\nx\n,#+end_src\n#+end_example\n",
+    "whitespace_only_lines": "text \n   \n\t\n#+begin_src jupyter-python\nx\n   \ny\n#+end_src\n",
+    "example_containing_src": "#+begin_example\n,#+begin_src jupyter-python\nx\n,#+end_src\n#+end_example\n",
     "headline_like_text": "*bold* at start\n* Real headline\n** Sub\nbody\n",
-    "affiliated_only_before_block": "* H\n#+name: a\n#+begin_src python\n1\n#+end_src\n",
+    "affiliated_only_before_block": "* H\n#+name: a\n#+begin_src jupyter-python\n1\n#+end_src\n",
     "markdown_block": "* Q\n#+begin_src markdown\n# Title\n,* not a headline\n**bold** and `code`\n\n```sh\nls\n```\n\n#+end_src\n\ntext\n",
     "markdown_block_indented_named": "- x\n  #+NAME: md\n  #+begin_src md\n    - item\n  #+end_src\n",
     "markdown_block_with_results": "#+begin_src markdown\nx\n#+end_src\n\n#+RESULTS:\n: x\n",
-    "code_block_trailing_blank": "#+begin_src python\nx = 1\n\n#+end_src\n",
-    "unicode": "* Ünïcödé 🎉\n#+begin_src python\nprint('é')\n#+end_src\n",
+    "code_block_trailing_blank": "#+begin_src jupyter-python\nx = 1\n\n#+end_src\n",
+    "unicode": "* Ünïcödé 🎉\n#+begin_src jupyter-python\nprint('é')\n#+end_src\n",
 }
 
 
@@ -92,11 +92,11 @@ def test_other_language_block_is_org_text_not_a_cell_of_its_own():
 
 
 @pytest.mark.parametrize("text", [
-    "#+begin_src python :eval no\nrm_everything()\n#+end_src\n",
-    "#+begin_src python :eval never\nrm_everything()\n#+end_src\n",
-    "#+PROPERTY: header-args:python :eval never\n#+begin_src python\nrm_everything()\n#+end_src\n",
-    "* COMMENT Old stuff\n#+begin_src python\nrm_everything()\n#+end_src\n",
-    "* TODO [#A] COMMENT Old stuff\n** Child\n#+begin_src python\nrm_everything()\n#+end_src\n",
+    "#+begin_src jupyter-python :eval no\nrm_everything()\n#+end_src\n",
+    "#+begin_src jupyter-python :eval never\nrm_everything()\n#+end_src\n",
+    "#+PROPERTY: header-args:jupyter-python :eval never\n#+begin_src jupyter-python\nrm_everything()\n#+end_src\n",
+    "* COMMENT Old stuff\n#+begin_src jupyter-python\nrm_everything()\n#+end_src\n",
+    "* TODO [#A] COMMENT Old stuff\n** Child\n#+begin_src jupyter-python\nrm_everything()\n#+end_src\n",
     "#+begin_src\nno language\n#+end_src\n",
 ])
 def test_blocks_org_babel_never_runs_are_not_code_cells(text):
@@ -106,13 +106,13 @@ def test_blocks_org_babel_never_runs_are_not_code_cells(text):
 
 
 def test_comment_subtree_ends_at_same_level_headline():
-    nb = orgnb.reads("* COMMENT a\n#+begin_src python\n1\n#+end_src\n* b\n#+begin_src python\n2\n#+end_src\n")
+    nb = orgnb.reads("* COMMENT a\n#+begin_src jupyter-python\n1\n#+end_src\n* b\n#+begin_src jupyter-python\n2\n#+end_src\n")
     assert [c.source for c in nb.cells if c.cell_type == "code"] == ["2"]
 
 
 def test_eval_query_and_no_export_still_run():
     for v in ("query", "no-export", "never-export", "yes"):
-        nb = orgnb.reads(f"#+begin_src python :eval {v}\n1\n#+end_src\n")
+        nb = orgnb.reads(f"#+begin_src jupyter-python :eval {v}\n1\n#+end_src\n")
         assert [c.cell_type for c in nb.cells] == ["code"], v
 
 
@@ -127,8 +127,8 @@ def test_edit_code_keeps_header_and_escapes():
     nb = orgnb.reads(text)
     nb.cells[0].source = "print(2)\n* oops"
     out = orgnb.writes(nb)
-    assert "#+BEGIN_SRC python :results output :exports both\nprint(2)\n,* oops\n#+END_SRC" in out
-    assert out.startswith("#+NAME: foo\n#+HEADER: :var x=1\n")
+    assert "#+BEGIN_SRC jupyter-python :results output :exports both\nprint(2)\n,* oops\n#+END_SRC" in out
+    assert out.startswith("#+NAME: foo\n#+HEADER: :session s\n")
     assert orgnb.reads(out).cells[0].source == "print(2)\n* oops"
 
 
@@ -168,7 +168,7 @@ def test_image_outputs_go_to_files(tmp_path):
     png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
     attach = orgnb.make_attacher(tmp_path, tmp_path)
     load = orgnb.make_loader(tmp_path, tmp_path)
-    nb = orgnb.reads("#+begin_src python\nplot()\n#+end_src\n")
+    nb = orgnb.reads("#+begin_src jupyter-python\nplot()\n#+end_src\n")
     nb.cells[0].outputs = [nbformat.v4.new_output(
         "display_data", data={"image/png": base64.b64encode(png).decode(), "text/plain": "<Figure>"})]
     out = orgnb.writes(nb, attach=attach, load=load)
@@ -188,7 +188,7 @@ def test_image_links_cannot_escape_root(tmp_path):
     load = orgnb.make_loader(root, root)
     for target in ("../secret.png", str(secret), "~/../../" + str(secret)):
         assert load(target) is None
-    text = f"#+begin_src python\nx\n#+end_src\n\n#+RESULTS:\n[[file:{secret}]]\n"
+    text = f"#+begin_src jupyter-python\nx\n#+end_src\n\n#+RESULTS:\n[[file:{secret}]]\n"
     nb = orgnb.reads(text, load=load)
     assert "image/png" not in nb.cells[0].outputs[0]["data"]
 
@@ -203,6 +203,12 @@ def test_symlinked_output_dir_outside_root_is_refused(tmp_path):
 
 
 # ------------------------------------------- agreement with real Emacs ----
+def runs_unchanged(b):
+    """Org evaluates the block, and runs exactly the written body."""
+    return (b["runs"] and not b["var"] and not b["prologue"]
+            and not (b["noweb"] and orgnb.NOWEB_REF.search(b["value"])))
+
+
 @pytest.mark.parametrize("name", sorted(CORPUS))
 def test_code_cells_match_what_org_itself_parses(name, org_oracle):
     text = CORPUS[name].lstrip("\ufeff").replace("\r\n", "\n")
@@ -210,21 +216,21 @@ def test_code_cells_match_what_org_itself_parses(name, org_oracle):
     primary = nb.metadata.org.primary_lang
     ours = [c.source.rstrip("\n") for c in nb.cells if c.cell_type == "code"]
     theirs = [b["value"] for b in org_oracle(text)  # oracle trims too
-              if b["lang"] == primary and b["runs"]]
+              if b["lang"] == primary and runs_unchanged(b)]
     assert ours == theirs
 
 
 def test_edited_code_is_read_back_identically_by_org(org_oracle):
     nasty = "*args, = f()\n#+end_src\n  * x\n,* y\n#+RESULTS:\n\tz"
-    nb = orgnb.reads("#+begin_src python\nx\n#+end_src\n")
+    nb = orgnb.reads("#+begin_src jupyter-python\nx\n#+end_src\n")
     nb.cells[0].source = nasty
     assert [b["value"] for b in org_oracle(orgnb.writes(nb)) if b["runs"]] == [nasty]
 
 
 def test_blank_new_code_cell_is_not_written_but_existing_empty_block_is():
-    nb = orgnb.reads("#+begin_src python\n#+end_src\n")
+    nb = orgnb.reads("#+begin_src jupyter-python\n#+end_src\n")
     nb.cells.append(nbformat.v4.new_code_cell(""))
-    assert orgnb.writes(nb) == "#+begin_src python\n#+end_src\n"
+    assert orgnb.writes(nb) == "#+begin_src jupyter-python\n#+end_src\n"
 
 
 def test_kernel_precedence_follows_org_babel():
@@ -256,3 +262,114 @@ def test_markdown_block_with_results_stays_org_text():
     nb = orgnb.reads(CORPUS["markdown_block_with_results"])
     assert [c.cell_type for c in nb.cells] == ["markdown"]
     assert "org" not in nb.cells[0].metadata or nb.cells[0].metadata.org.get("kind") != "markdown-src"
+
+
+# ------------- what runs: org-element blocks, ob-core header arguments ----
+# Each case: Org text, and the bodies that must become code cells. Every case
+# is also checked against real Emacs (test_semantics_agree_with_org).
+B = "#+begin_src jupyter-python\n{}\n#+end_src\n"
+SEMANTICS = {
+    # Issue 1: only blocks org-element parses are blocks.
+    "in_example": ("#+begin_example\n" + B.format("bad") + "#+end_example\n", []),
+    "in_export": ("#+begin_export html\n" + B.format("bad") + "#+end_export\n", []),
+    "in_comment_block": ("#+begin_comment\n" + B.format("bad") + "#+end_comment\n", []),
+    "in_verse": ("#+begin_verse\n" + B.format("bad") + "#+end_verse\n", []),
+    "in_src_org": ("#+begin_src org\n#+begin_src jupyter-python\nbad\n#+end_src\n", []),
+    "in_latex_env": ("\\begin{equation}\n" + B.format("bad") + "\\end{equation}\n", []),
+    "broken_by_headline": ("#+begin_src jupyter-python\nbad\n* H\n#+end_src\n", []),
+    "in_quote_runs": ("#+begin_quote\n" + B.format("ok") + "#+end_quote\n", ["ok"]),
+    "in_drawer_runs": (":MYDRAWER:\n" + B.format("ok") + ":END:\n", ["ok"]),
+    "after_example": ("#+begin_example\nx\n#+end_example\n" + B.format("ok"), ["ok"]),
+    # Issue 2: :eval no from every source Babel reads.
+    "preserve_indentation_switch": ("#+begin_src jupyter-python -i\n  x = 1\n#+end_src\n", ["  x = 1"]),
+    "preserve_indentation_in_list": ("- item\n  #+begin_src jupyter-python -n -i :session s\n    x = 1\n  #+end_src\n", ["    x = 1"]),
+    "eval_upper_case_runs": ("#+begin_src jupyter-python :eval NO\nok\n#+end_src\n", ["ok"]),
+    "header_kw_eval_no": ("#+header: :eval no\n" + B.format("bad"), []),
+    "header_kw_overrides_begin": ("#+header: :eval yes\n#+begin_src jupyter-python :eval no\nok\n#+end_src\n", ["ok"]),
+    "file_plus_eval_no": ("#+PROPERTY: header-args :session s\n#+PROPERTY: header-args+ :eval no\n" + B.format("bad"), []),
+    "subtree_eval_no": ("* A\n:PROPERTIES:\n:header-args: :eval no\n:END:\n" + B.format("bad")
+                        + "* B\n" + B.format("ok"), ["ok"]),
+    "subtree_inherited": ("* A\n:PROPERTIES:\n:header-args: :eval no\n:END:\n** A1\n" + B.format("bad"), []),
+    "subtree_lang_specific": ("* A\n:PROPERTIES:\n:header-args:jupyter-python: :eval no\n:END:\n" + B.format("bad"), []),
+    "subtree_plus": ("* A\n:PROPERTIES:\n:header-args: :session s\n:header-args+: :eval no\n:END:\n" + B.format("bad"), []),
+    "subtree_after_planning": ("* A\nSCHEDULED: <2026-12-21 Mon>\n:PROPERTIES:\n:header-args: :eval no\n:END:\n" + B.format("bad"), []),
+    "child_overrides": ("* A\n:PROPERTIES:\n:header-args: :eval no\n:END:\n** A1\n:PROPERTIES:\n:header-args: :eval yes\n:END:\n" + B.format("ok"), ["ok"]),
+    "top_drawer": (":PROPERTIES:\n:header-args: :eval no\n:END:\n" + B.format("bad"), []),
+    # Issue 2b: only jupyter-* languages run in a kernel.
+    "plain_python": ("#+begin_src python\nbad\n#+end_src\n" + B.format("ok"), ["ok"]),
+    # Issues 3 and 4: Babel would run a different body.
+    "var": ("#+begin_src jupyter-python :var x=1\nbad\n#+end_src\n", []),
+    "var_from_property": ("#+PROPERTY: header-args :var x=1\n" + B.format("bad"), []),
+    "prologue": ("#+begin_src jupyter-python :prologue import os\nbad\n#+end_src\n", []),
+    "noweb_ref": ("#+begin_src jupyter-python :noweb yes\n<<helper>>\nbad\n#+end_src\n", []),
+    "noweb_no_ref": ("#+begin_src jupyter-python :noweb yes\nok\n#+end_src\n", ["ok"]),
+    "noweb_tangle_only": ("#+begin_src jupyter-python :noweb tangle\n<<h>>\nok\n#+end_src\n", ["<<h>>\nok"]),
+    "noweb_off": ("#+begin_src jupyter-python\nx = a <<b>> c\n#+end_src\n", ["x = a <<b>> c"]),
+}
+
+
+@pytest.mark.parametrize("name", sorted(SEMANTICS))
+def test_what_becomes_a_code_cell(name):
+    text, expected = SEMANTICS[name]
+    nb = orgnb.reads(text)
+    assert [c.source for c in nb.cells if c.cell_type == "code"] == expected
+    assert orgnb.writes(nb) == text
+
+
+@pytest.mark.parametrize("name", sorted(SEMANTICS))
+def test_semantics_agree_with_org(name, org_oracle):
+    text, expected = SEMANTICS[name]
+    theirs = [b["value"] for b in org_oracle(text)
+              if b["lang"] == "jupyter-python" and runs_unchanged(b)]
+    assert theirs == expected
+
+
+def test_kernel_comes_from_the_resolved_header_arguments():
+    text = ("#+PROPERTY: header-args:jupyter-python :kernel filelevel\n"
+            "* A\n:PROPERTIES:\n:header-args:jupyter-python+: :session s\n:END:\n" + B.format("1"))
+    assert orgnb.reads(text).metadata.kernelspec.name == "filelevel"
+    text = "#+header: :kernel hdr\n#+begin_src jupyter-python :kernel own\n1\n#+end_src\n"
+    assert orgnb.reads(text).metadata.kernelspec.name == "hdr"   # #+header: comes after the begin line
+
+
+@pytest.mark.parametrize("args, expected", [
+    (":eval no :kernel k", [(":eval", "no"), (":kernel", "k")]),
+    (':var s="a :b" :eval no', [(":var", 's="a :b"'), (":eval", "no")]),
+    (":var x=(f :y) :session s", [(":var", "x=(f :y)"), (":session", "s")]),
+    (":var a=1 b=2", [(":var", "a=1 b=2")]),
+    (":results", [(":results", None)]),
+])
+def test_parse_header_arguments(args, expected):
+    assert orgnb.parse_header_arguments(args) == expected
+
+
+# ------------------------------- outputs, as emacs-jupyter writes them ----
+def _save(outputs, tmp_path):
+    nb = orgnb.reads(B.format("x"))
+    nb.cells[0].outputs = [nbformat.v4.new_output("display_data", data=d) for d in outputs]
+    return orgnb.writes(nb, attach=orgnb.make_attacher(tmp_path, tmp_path))
+
+
+def test_output_priority_follows_emacs_jupyter(tmp_path):
+    png = base64.b64encode(b"\x89PNG").decode()
+    out = _save([{"image/png": png, "image/svg+xml": "<svg/>", "text/plain": "fig"}], tmp_path)
+    assert out.endswith(".svg]]\n")                       # svg before png
+    out = _save([{"text/org": "| a | b |", "text/html": "<b>x</b>", "text/plain": "t"}], tmp_path)
+    assert out.endswith("#+RESULTS:\n| a | b |\n")       # text/org first; a table stays bare
+    out = _save([{"text/org": "Some *bold* text", "text/plain": "t"}], tmp_path)
+    assert out.endswith("#+RESULTS:\n:results:\nSome *bold* text\n:end:\n")  # other raw Org: drawer
+
+
+def test_types_org_cannot_store_are_not_stored(tmp_path):
+    out = _save([{"application/vnd.plotly.v1+json": {"data": []}}], tmp_path)
+    assert "#+RESULTS:" not in out                         # as emacs-jupyter: nothing
+    out = _save([{"application/vnd.jupyter.widget-view+json": {"model_id": "a"},
+                  "text/plain": "IntSlider(value=5)"}], tmp_path)
+    assert out.endswith("#+RESULTS:\n: IntSlider(value=5)\n")
+
+
+def test_org_results_read_back_as_text_org(tmp_path):
+    text = B.format("x") + "\n#+RESULTS:\n:results:\nSome *bold* text\n:end:\n"
+    (out,) = orgnb.reads(text).cells[0].outputs
+    assert out.data["text/org"] == "Some *bold* text"
+    assert orgnb.writes(orgnb.reads(text)) == text

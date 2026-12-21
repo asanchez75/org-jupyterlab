@@ -48,6 +48,16 @@ function fixFileLinks() {
   return (tree: Root) => walk(tree);
 }
 
+/** ox-html strips the common indentation of a listing. */
+function removeCommonIndent(value: string): string {
+  const lines = value.split('\n');
+  const indents = lines
+    .filter(l => l.trim())
+    .map(l => (l.match(/^[ \t]*/) as RegExpMatchArray)[0].length);
+  const common = indents.length ? Math.min(...indents) : 0;
+  return lines.map(l => l.slice(Math.min(common, l.length - l.trimStart().length))).join('\n');
+}
+
 const processor = unified()
   .use(uniorgParse)
   .use(uniorg2rehype, {
@@ -59,6 +69,30 @@ const processor = unified()
         // "Literal Examples"); uniorg does it for src blocks only.
         const value = org.value.replace(/^([ \t]*),(,*(?:\*|#\+))/gm, '$1$2');
         return el('pre', ['example'], [text(value)]);
+      },
+      // A listing shows its header line (language and header arguments),
+      // so it is visible why a block is not a runnable cell (":eval no",
+      // ":var"...). The listing itself is what ox-html exports.
+      'src-block'(org) {
+        const node = org as unknown as {
+          language?: string;
+          parameters?: string | null;
+          value: string;
+          affiliated?: Record<string, string[]>;
+        };
+        const headers = (node.affiliated?.HEADER ?? []).join(' ');
+        const header = [node.language ?? '', node.parameters ?? '', headers]
+          .filter(Boolean)
+          .join(' ');
+        const code = el(
+          'code',
+          node.language ? [`language-${node.language}`] : [],
+          [text(removeCommonIndent(node.value))]
+        );
+        const pre = el('pre', ['src-block'], [code]);
+        return header
+          ? el('div', ['org-src-listing'], [el('div', ['org-src-header'], [text(header)]), pre])
+          : pre;
       },
       keyword(org) {
         const key = org.key.toUpperCase();
