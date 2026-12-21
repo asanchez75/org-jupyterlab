@@ -16,7 +16,8 @@ Emacs (emacs-jupyter) ──edits──▶  notes.org  ◀──opens/saves─�
 
 ### Requirements
 
-- JupyterLab 4 or Jupyter Notebook 7
+- JupyterLab 4.7 or later, or a Jupyter Notebook 7 built on it (earlier 4.x
+  versions load the extension but log version warnings in the browser console)
 - Node.js and npm, only to install from a clone (to build the browser extension)
 
 ### Choose a route
@@ -35,7 +36,7 @@ Each [GitHub release](https://github.com/asanchez75/jupyter-org/releases) has a
 wheel with the server extension and the browser extension, enabled on install:
 
 ```sh
-pip install https://github.com/asanchez75/jupyter-org/releases/download/v0.1.1/jupyter_org-0.1.1-py3-none-any.whl
+pip install https://github.com/asanchez75/jupyter-org/releases/download/v0.1.2/jupyter_org-0.1.2-py3-none-any.whl
 ```
 
 Nothing else is needed: go to [Check that it is active](#check-that-it-is-active).
@@ -75,8 +76,9 @@ After updating the clone, run the same command with `--force`.
 ### From a clone, without installing
 
 First build the browser extension. It is not committed: build it once after
-cloning, and again after changing the TypeScript. The build needs JupyterLab
-on `PATH`:
+cloning, and again after changing the TypeScript. The build needs
+`jupyter-builder` on `PATH` (it comes with JupyterLab 4.7, or
+`pip install jupyter-builder`):
 
 ```sh
 cd labextension && npm install && npm run build && cd ..
