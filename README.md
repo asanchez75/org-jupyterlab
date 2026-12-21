@@ -1,9 +1,8 @@
 # org-jupyterlab
 
-An Emacs package that opens Org files in JupyterLab as notebooks and shares
-the kernel between Emacs and the browser: `C-c C-c` in Emacs and Shift+Enter
-in JupyterLab run in the same kernel, on the same `.org` file (no `.ipynb`, no
-sync step).
+An Emacs package that opens Org files in JupyterLab as notebooks.
+`C-c C-c` in Emacs and Shift+Enter in JupyterLab run in the same kernel, on
+the same `.org` file (no `.ipynb`).
 
 ```
 Emacs (emacs-jupyter) ──edits──▶  notes.org  ◀──opens/saves── JupyterLab
@@ -12,30 +11,23 @@ Emacs (emacs-jupyter) ──edits──▶  notes.org  ◀──opens/saves─�
 ```
 
 It needs Emacs 29.1, [emacs-jupyter](https://github.com/emacs-jupyter/jupyter)
-and [uv](https://docs.astral.sh/uv/). It installs JupyterLab and
-**jupyter-org**, the JupyterLab plugin in [`jupyterlab/`](jupyterlab/), for
-you.
+and [uv](https://docs.astral.sh/uv/).
 
-## Repository layout
-
-| Path | What |
+| Path | Content |
 |---|---|
 | `org-jupyterlab*.el` | the Emacs package |
-| `test/` | the Emacs package's tests |
-| [`jupyterlab/`](jupyterlab/) | jupyter-org, the JupyterLab plugin (Python server extension and browser extension); see its [README](jupyterlab/README.md) |
+| `test/` | its tests |
+| [`jupyterlab/`](jupyterlab/) | jupyter-org, the JupyterLab plugin ([README](jupyterlab/README.md)) |
 
-The Emacs package does not build the plugin. CI builds the plugin's wheel and
-publishes it on this repository's
-[GitHub releases](https://github.com/asanchez75/org-jupyterlab/releases); the
-Emacs package installs the wheel of its own version (`org-jupyterlab-version`)
-from there. The same wheel works without Emacs:
+The package installs the jupyter-org wheel of its own version from this
+repository's [releases](https://github.com/asanchez75/org-jupyterlab/releases).
+The wheel also installs without Emacs:
 
 ```sh
 pip install https://github.com/asanchez75/org-jupyterlab/releases/download/v0.1.4/jupyter_org-0.1.4-py3-none-any.whl
 ```
 
 ## Installing
-
 
 With `package-vc` (Emacs 29.1 or later):
 
@@ -97,12 +89,10 @@ To change the environment: `M-x org-jupyterlab-choose-environment`.
 Updating the package to a new release installs the matching jupyter-org
 the next time a workspace starts.
 
-## Development
+## Tests
 
-The plugin's setup and tests are in [jupyterlab/README.md](jupyterlab/README.md#development).
-
-The Emacs package's tests (emacs-jupyter must be on the load path, here with
-`-f package-initialize`), from the repository root:
+From the repository root, with emacs-jupyter on the load path (here through
+`-f package-initialize`):
 
 ```sh
 emacs -Q --batch -L . -L test -f package-initialize \
@@ -115,24 +105,19 @@ version; otherwise it is skipped.
 
 ## Releases
 
-`.github/workflows/build.yml` runs on every push to `master` and every pull
-request: the Emacs tests, and, when `jupyterlab/` changed, the plugin's tests,
-the wheel and sdist build, a check of the wheel contents and a smoke test in a
-clean environment.
+`.github/workflows/build.yml` runs on pushes to `master` and on pull requests.
+It always runs the Emacs tests. When `jupyterlab/` changed, it also runs the
+plugin's tests, builds the wheel and sdist, checks the wheel contents and
+installs the wheel in a clean environment.
 
-On a push to `master` that changes `jupyterlab/`, if no release `vX.Y.Z`
-exists yet for the version in `jupyterlab/pyproject.toml`, CI creates it (and
-its tag) with the wheel and sdist attached. A published wheel never changes:
-when the release already exists, CI builds and tests the wheel but does not
-publish it. To publish plugin changes, bump the version.
-
-To release a new version, set it in all four places in one commit, then push
-to `master` (the Emacs tests check that the Emacs and Python versions agree):
+On `master`, if release `vX.Y.Z` does not exist for the version in
+`jupyterlab/pyproject.toml`, it creates it with the wheel and sdist. An
+existing release is never replaced: to publish plugin changes, bump the
+version, in one commit, in:
 
 1. `jupyterlab/pyproject.toml`
 2. `jupyterlab/labextension/package.json`
-3. `org-jupyterlab.el`: its `Version:` header
-4. `org-jupyterlab.el`: `org-jupyterlab-version`
+3. `org-jupyterlab.el`: the `Version:` header and `org-jupyterlab-version`
 
-The Emacs package pins the plugin version: users get the new wheel when they
-update the Emacs package, the next time a workspace starts.
+The Emacs tests check that the `org-jupyterlab.el` and `pyproject.toml`
+versions agree.

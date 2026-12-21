@@ -12,10 +12,9 @@ Emacs (emacs-jupyter) ──edits──▶  notes.org  ◀──opens/saves─�
                                       └── .ob-jupyter/<sha1>.png   (image outputs)
 ```
 
-Its Emacs counterpart, [org-jupyterlab](https://github.com/asanchez75/org-jupyterlab#readme)
-(this repository's top level), installs and
-runs JupyterLab from Emacs, and makes `C-c C-c` in Emacs and Shift+Enter in
-the browser run in the same kernel.
+Its Emacs counterpart, [org-jupyterlab](../README.md) (the top level of this
+repository), installs and runs JupyterLab from Emacs, and makes `C-c C-c` in
+Emacs and Shift+Enter in the browser run in the same kernel.
 
 ## Installation
 
@@ -48,9 +47,9 @@ Nothing else is needed: go to [Check that it is active](#check-that-it-is-active
 
 ### From a clone
 
-In the commands below, `<repo>` is the `jupyterlab/` folder of your clone. Installing builds
-the browser extension automatically (Node.js and npm must be on `PATH`), and
-fails if it cannot. An installed package enables itself through
+In the commands below, `<repo>` is the `jupyterlab/` folder of your clone.
+Installing builds the browser extension automatically (Node.js and npm must be
+on `PATH`), and fails if it cannot. An installed package enables itself through
 `etc/jupyter/jupyter_server_config.d/jupyter_org.json` and installs the
 browser extension, so no flags are needed.
 
@@ -348,6 +347,5 @@ To test against the Org your Emacs loads instead of the built-in one, set
 
 ### Releases
 
-The wheel is built by CI and published with the Emacs package: see
-[Releases](https://github.com/asanchez75/org-jupyterlab#releases) in the
-repository's README.
+CI publishes the wheel as a GitHub release: see
+[Releases](../README.md#releases).
