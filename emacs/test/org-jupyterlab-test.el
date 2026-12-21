@@ -80,6 +80,11 @@
 
 ;;; Workspaces
 
+(ert-deftest org-jupyterlab-test-venv-is-expanded ()
+  ;; uv gets it as an argument, with no shell to expand "~".
+  (let ((org-jupyterlab-venv "~/some-venv/"))
+    (should (equal (org-jupyterlab--venv) (expand-file-name "~/some-venv")))))
+
 (ert-deftest org-jupyterlab-test-innermost ()
   (let ((roots '("/a/" "/a/b/" "/c/")))
     (should (equal (org-jupyterlab--innermost "/a/b/x.org" roots) "/a/b/"))

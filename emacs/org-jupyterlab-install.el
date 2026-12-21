@@ -24,9 +24,11 @@
   "Non-nil while an install runs.")
 
 (defun org-jupyterlab--venv ()
-  "The virtual environment directory, asking for it (and saving it) if unset."
-  (or org-jupyterlab-venv
-      (progn (org-jupyterlab-choose-environment) org-jupyterlab-venv)))
+  "The virtual environment directory, absolute; ask for it (and save it) if unset."
+  (unless org-jupyterlab-venv
+    (org-jupyterlab-choose-environment))
+  ;; Programs get it as an argument: no shell expands "~" for them.
+  (directory-file-name (expand-file-name org-jupyterlab-venv)))
 
 ;;;###autoload
 (defun org-jupyterlab-choose-environment ()
