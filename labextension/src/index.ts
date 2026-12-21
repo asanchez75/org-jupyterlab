@@ -27,8 +27,8 @@ import {
   ToolbarItems
 } from '@jupyterlab/notebook';
 import { IRenderMimeRegistry } from '@jupyterlab/rendermime';
-import { MarkdownCell, RawCell } from '@jupyterlab/cells';
-import { createOrgParser } from './org';
+import { CodeCell, MarkdownCell, RawCell } from '@jupyterlab/cells';
+import { createOrgParser, IListingInfo } from './org';
 import { ORG_MIME, orgLanguageSupport } from './orgmode';
 import { IEditorLanguageRegistry } from '@jupyterlab/codemirror';
 import { ISettingRegistry } from '@jupyterlab/settingregistry';
@@ -47,12 +47,62 @@ const FILE_TYPE = 'org-notebook';
  * is the Org parser. Code-cell outputs keep the stock registry, so a
  * `text/markdown` output from the kernel is still rendered as Markdown.
  */
+interface IOrgCellMeta {
+  kind?: string;
+  begin?: string;
+  affiliated?: string[];
+  inherited?: string;
+  listings?: IListingInfo[];
+}
+
+/**
+ * The header line of a code cell, which Jupyter hides: the block's name,
+ * its own header arguments (begin line and #+header:) and what it
+ * inherits from properties and #+PROPERTY lines.
+ */
+function codeHeader(org: IOrgCellMeta | undefined): string {
+  if (!org) {
+    return '';
+  }
+  const name = (org.affiliated ?? [])
+    .map(l => l.match(/^[ \t]*#\+name:[ \t]*(.*)$/i)?.[1])
+    .find(Boolean);
+  const own = [
+    (org.begin ?? '').replace(/^[ \t]*#\+begin_src[ \t]+\S+[ \t]*/i, ''),
+    ...(org.affiliated ?? []).map(l => l.match(/^[ \t]*#\+headers?:[ \t]*(.*)$/i)?.[1] ?? '')
+  ]
+    .join(' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(' ');
+  return [name ? `#+name: ${name}` : '', own, org.inherited ? `inherited: ${org.inherited}` : '']
+    .filter(Boolean)
+    .join('  ·  ');
+}
+
 class OrgContentFactory extends NotebookPanel.ContentFactory {
   constructor(
     options: Notebook.ContentFactory.IOptions,
-    private readonly _orgRendermime: IRenderMimeRegistry
+    private readonly _orgRendermime: (
+      listings: () => IListingInfo[]
+    ) => IRenderMimeRegistry
   ) {
     super(options);
+  }
+
+  createCodeCell(options: CodeCell.IOptions): CodeCell {
+    const cell = super.createCodeCell(options);
+    const show = () => {
+      const header = codeHeader(cell.model.getMetadata('org') as IOrgCellMeta);
+      if (header) {
+        cell.node.dataset.orgHeader = header;
+      } else {
+        delete cell.node.dataset.orgHeader;
+      }
+    };
+    show();
+    cell.model.metadataChanged.connect(show);
+    return cell;
   }
 
   createMarkdownCell(options: MarkdownCell.IOptions): MarkdownCell {
@@ -65,9 +115,14 @@ class OrgContentFactory extends NotebookPanel.ContentFactory {
       cell.addClass('jp-OrgMarkdownBlock');
       return cell;
     }
+    // Each prose cell renders with its own facts about the src blocks it
+    // holds (inherited arguments, why a block does not run).
+    const model = options.model;
     const cell = super.createMarkdownCell({
       ...options,
-      rendermime: this._orgRendermime
+      rendermime: this._orgRendermime(
+        () => (model.getMetadata('org') as IOrgCellMeta | undefined)?.listings ?? []
+      )
     });
     // Edit prose cells with Org highlighting. The cell model's mimeType
     // only drives the editor; it is not saved to the file.
@@ -237,7 +292,7 @@ const plugin: JupyterFrontEndPlugin<void> = {
 
     const contentFactory = new OrgContentFactory(
       { editorFactory: editorServices.factoryService.newInlineEditor },
-      rendermime.clone({ markdownParser: createOrgParser(languages) })
+      listings => rendermime.clone({ markdownParser: createOrgParser(languages, listings) })
     );
 
     const factory = new NotebookWidgetFactory({

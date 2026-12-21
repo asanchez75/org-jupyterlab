@@ -474,3 +474,27 @@ def test_new_cell_relies_on_inherited_arguments_when_the_file_sets_them():
     assert orgnb.writes(nb).endswith("#+begin_src jupyter-python\n2\n#+end_src\n")
     nb.cells.append(nbformat.v4.new_code_cell(""))        # an empty new cell is still not written
     assert orgnb.writes(nb).endswith("#+begin_src jupyter-python\n2\n#+end_src\n")
+
+
+# ---------------------- what the notebook view shows about header arguments ----
+def test_inherited_arguments_and_reasons_are_reported():
+    text = ("#+PROPERTY: header-args:jupyter-python :session s\n"
+            "* A\n:PROPERTIES:\n:header-args: :eval no\n:END:\n"
+            "#+begin_src jupyter-python :results output\nbad\n#+end_src\n"
+            "* B\n#+begin_src jupyter-python\nok\n#+end_src\n"
+            "#+begin_src jupyter-python :var x=1\nv\n#+end_src\n"
+            "#+begin_src sh\nls\n#+end_src\n"
+            "#+begin_src\nplain listing\n#+end_src\n"
+            "* COMMENT C\n#+begin_src jupyter-python\nc\n#+end_src\n")
+    nb = orgnb.reads(text)
+    assert orgnb.writes(nb) == text
+    listings = [l for c in nb.cells for l in c.metadata.org.get("listings", [])]
+    assert [(l["lang"], l["args"], l.get("inherited"), l.get("not_run")) for l in listings] == [
+        ("jupyter-python", ":results output", ":eval no :session s", ":eval no"),
+        ("jupyter-python", ":var x=1", ":session s", ":var: Babel runs a different body"),
+        ("sh", "", None, "not a Jupyter language: Babel runs it outside a kernel"),
+        ("", "", None, None),
+        ("jupyter-python", "", ":session s", "under a COMMENT heading"),
+    ]
+    (code,) = [c for c in nb.cells if c.cell_type == "code"]
+    assert code.metadata.org.inherited == ":session s"

@@ -58,6 +58,23 @@ function removeCommonIndent(value: string): string {
   return lines.map(l => l.slice(Math.min(common, l.length - l.trimStart().length))).join('\n');
 }
 
+/** What the server tells about the src blocks left in a prose cell. */
+export interface IListingInfo {
+  lang: string;
+  args: string;
+  inherited?: string;
+  not_run?: string;
+}
+
+/** The listings of the cell being rendered (rendering is synchronous). */
+let listings: IListingInfo[] = [];
+
+/** The server's facts for a src-block node: matched by language and begin-line arguments, in order. */
+function takeListing(lang: string, args: string): IListingInfo | undefined {
+  const i = listings.findIndex(l => l.lang === lang && l.args === args);
+  return i < 0 ? undefined : listings.splice(i, 1)[0];
+}
+
 const processor = unified()
   .use(uniorgParse)
   .use(uniorg2rehype, {
@@ -76,14 +93,27 @@ const processor = unified()
       'src-block'(org) {
         const node = org as unknown as {
           language?: string;
+          switches?: string | null;
           parameters?: string | null;
           value: string;
           affiliated?: Record<string, string[]>;
         };
         const headers = (node.affiliated?.HEADER ?? []).join(' ');
-        const header = [node.language ?? '', node.parameters ?? '', headers]
+        const own = [node.switches ?? '', node.parameters ?? '']
+          .filter(Boolean)
+          .join(' ')
+          .split(/\s+/)
           .filter(Boolean)
           .join(' ');
+        const info = takeListing(node.language ?? '', own);
+        const header = [node.language ?? '', own, headers].filter(Boolean).join(' ');
+        const parts = [text(header)];
+        if (info?.inherited) {
+          parts.push(el('span', ['org-src-inherited'], [text(' · inherited: ' + info.inherited)]));
+        }
+        if (info?.not_run) {
+          parts.push(el('span', ['org-src-notrun'], [text('not run here: ' + info.not_run)]));
+        }
         const code = el(
           'code',
           node.language ? [`language-${node.language}`] : [],
@@ -91,7 +121,7 @@ const processor = unified()
         );
         const pre = el('pre', ['src-block'], [code]);
         return header
-          ? el('div', ['org-src-listing'], [el('div', ['org-src-header'], [text(header)]), pre])
+          ? el('div', ['org-src-listing'], [el('div', ['org-src-header'], parts), pre])
           : pre;
       },
       keyword(org) {
@@ -234,10 +264,19 @@ async function highlightListings(
  * Drop-in replacement for JupyterLab's markdown parser: `render` draws the
  * cell, `getHeadingTokens` feeds heading collapse and the table of contents.
  */
-export function createOrgParser(languages: IEditorLanguageRegistry | null) {
+export function createOrgParser(
+  languages: IEditorLanguageRegistry | null,
+  cellListings: () => IListingInfo[] = () => []
+) {
   return {
     render: async (source: string): Promise<string> => {
-      const html = orgToHtml(source);
+      listings = [...(cellListings() ?? [])];
+      let html: string;
+      try {
+        html = orgToHtml(source);
+      } finally {
+        listings = [];
+      }
       return languages ? highlightListings(html, languages) : html;
     },
     getHeadingTokens: async (source: string) => orgHeadingTokens(source)

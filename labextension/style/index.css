@@ -88,3 +88,29 @@
 .jp-RenderedHTMLCommon code.org-inline-src {
   border-bottom: 1px dotted var(--jp-border-color1);
 }
+
+/* Why a listing is not a runnable cell, and what it inherits. */
+.jp-RenderedHTMLCommon .org-src-inherited {
+  opacity: 0.8;
+}
+.jp-RenderedHTMLCommon .org-src-notrun {
+  margin-left: 1em;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: var(--jp-warn-color3);
+  color: var(--jp-ui-font-color1);
+}
+
+/* Header line of a code cell (its #+begin_src line is hidden). */
+.jp-CodeCell[data-org-header]::before {
+  content: attr(data-org-header);
+  display: block;
+  margin-left: calc(var(--jp-cell-prompt-width) + var(--jp-cell-collapser-width, 8px));
+  padding: 0 0 2px 4px;
+  font-family: var(--jp-code-font-family);
+  font-size: var(--jp-ui-font-size0);
+  color: var(--jp-ui-font-color2);
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

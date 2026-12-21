@@ -526,7 +526,12 @@ def scan(lines: list[str]) -> dict:
         name = next((m["v"].strip() for m in (re.match(r"^[ \t]*#\+name:[ \t]*(?P<v>.*)$", lines[j], re.I)
                                                for j in range(k + 1, begin)) if m), None)
         _generate_file_param(name, params)
-        blocks[begin] = {"end": end, "lang": lang, "params": params,
+        # What the block inherits (properties and #+PROPERTY lines), as text,
+        # so the notebook view can show it: the begin line shows only its own.
+        inherits = " ".join(v for v in (inherited("header-args", ch),
+                                        inherited("header-args:" + lang.lower(), ch) if lang else None)
+                            if v and v.strip())
+        blocks[begin] = {"end": end, "lang": lang, "params": params, "inherited": inherits.strip(),
                          "commented": bool(ch and ch[-1][2])}
     blocks[None] = {"params": merge_params(parse_header_arguments(inherited("header-args", []))),
                     "keyword_props": keyword_props, "top_props": top_props, "inherited": inherited}
@@ -562,6 +567,24 @@ def _keep_verbatim(org: dict, body: list[str], src: list[str]) -> None:  # mutat
     probe = {k: v for k, v in org.items() if k not in ("affiliated", "body_verbatim")}
     if _wrap_block(probe, "\n".join(src), "")[1:-1] != body:
         org["body_verbatim"] = {"source": "\n".join(src), "lines": body}
+
+
+def _why_not_run(block: dict, primary: str, body: str) -> Optional[str]:
+    """Why a src block is a listing and not a runnable cell (None for a
+    block without a language, or a Markdown block: those are just text)."""
+    lang = block["lang"]
+    if not lang or lang.lower() in MARKDOWN_LANGS:
+        return None
+    if block["commented"]:
+        return "under a COMMENT heading"
+    if not lang.lower().startswith("jupyter-"):
+        return "not a Jupyter language: Babel runs it outside a kernel"
+    if lang != primary:
+        return f"needs a {lang[len('jupyter-'):]} kernel"
+    if _never_evaluated(block["params"]):
+        return f":eval {block['params'][':eval']}"
+    why = _expanded_differently(block["params"], body)
+    return f"{why}: Babel runs a different body" if why else None
 
 
 def _find_unit(lines: list[str], end: int):
@@ -613,9 +636,10 @@ def reads(text: str, load: Optional[Loader] = None) -> nbformat.NotebookNode:
     )).get(":kernel")
 
     cells, pending, prose, prose_bb = [], 0, None, 0
+    listings: list = []   # src blocks that stay in the current prose cell
 
     def flush():
-        nonlocal pending, prose
+        nonlocal pending, prose, listings
         if prose is None:
             return
         k = len(prose)
@@ -623,8 +647,22 @@ def reads(text: str, load: Optional[Loader] = None) -> nbformat.NotebookNode:
             k -= 1
         pending = len(prose) - k
         if k:
-            cells.append(new_markdown_cell("\n".join(prose[:k]), metadata={KEY: {"blank_before": prose_bb}}))
-        prose = None
+            meta = {"blank_before": prose_bb}
+            if listings:
+                meta["listings"] = listings
+            cells.append(new_markdown_cell("\n".join(prose[:k]), metadata={KEY: meta}))
+        prose, listings = None, []
+
+    def listing_info(begin: int) -> dict:
+        b, m = blocks[begin], BEGIN_SRC.match(lines[begin])
+        body = "\n".join(_block_body(lines[begin + 1:b["end"]], m["indent"], _preserves_indentation(lines[begin]))[0])
+        info = {"lang": b["lang"], "args": " ".join((m["args"] or "").split())}
+        if b["inherited"]:
+            info["inherited"] = b["inherited"]
+        why = _why_not_run(b, primary, body)
+        if why:
+            info["not_run"] = why
+        return info
 
     i, n = 0, len(lines)
     while i < n:
@@ -651,7 +689,7 @@ def reads(text: str, load: Optional[Loader] = None) -> nbformat.NotebookNode:
                     flush()
                     bb = pending
                 else:  # prose consisted only of the affiliated lines
-                    bb, prose = prose_bb, None
+                    bb, prose, listings = prose_bb, None, []
             pending = 0
             begin = BEGIN_SRC.match(line)
             org = {"blank_before": bb, "affiliated": affiliated, "begin": line, "end": lines[end]}
@@ -679,6 +717,8 @@ def reads(text: str, load: Optional[Loader] = None) -> nbformat.NotebookNode:
                 own = {k: own[k] for k in SESSION_ARGS if own.get(k)}
                 if own:
                     org["session_args"] = own
+                if blocks[i]["inherited"]:
+                    org["inherited"] = blocks[i]["inherited"]
                 outputs = []
                 if kw_idx is not None:
                     raw = lines[kw_idx + 1:res_end]
@@ -698,6 +738,8 @@ def reads(text: str, load: Optional[Loader] = None) -> nbformat.NotebookNode:
             prose, prose_bb, pending = [line], pending, 0
         else:
             prose.append(line)
+        if i in blocks:   # a src block that stays Org text: a listing
+            listings.append(listing_info(i))
         i += 1
     flush()
 

@@ -174,8 +174,14 @@ The mapping follows Org's own element model (Org manual: "Blocks",
   own process under Babel, not in a kernel. Only `jupyter-*` blocks, as
   emacs-jupyter defines them, are code cells.
 
-  These blocks are not executable cells. Their listing shows a header line
-  (language and header arguments), so you can see why.
+  These blocks are not executable cells. Their listing shows a header line:
+  the language, the block's own header arguments, what it inherits, and
+  the reason it doesn't run (e.g. `not run here: :eval no`).
+
+Code cells show their hidden header line too: `#+name`, the block's own
+arguments, and the inherited ones (from heading properties and
+`#+PROPERTY`). The server computes all of this with the same rules it uses
+to decide what runs.
 - **src blocks with no language or another language:** shown as literal
   listings, highlighted when JupyterLab knows the language.
 - **Other block types:**
