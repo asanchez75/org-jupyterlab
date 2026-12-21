@@ -2,7 +2,7 @@
 
 ;;; Commentary:
 
-;; emacs -Q --batch -L emacs -L emacs/test -l org-jupyterlab-test \
+;; emacs -Q --batch -L . -L test -f package-initialize -l org-jupyterlab-test \
 ;;   -f ert-run-tests-batch-and-exit
 ;;
 ;; The tests marked :server start a real JupyterLab: they run when
@@ -34,7 +34,7 @@
   (should (equal org-jupyterlab-version
                  (with-temp-buffer
                    (insert-file-contents
-                    (expand-file-name "../../pyproject.toml" org-jupyterlab-test--dir))
+                    (expand-file-name "../jupyterlab/pyproject.toml" org-jupyterlab-test--dir))
                    (re-search-forward "^version = \"\\([^\"]+\\)\"")
                    (match-string 1)))))
 
@@ -42,7 +42,7 @@
 
 (ert-deftest org-jupyterlab-test-wheel-url ()
   (should (equal (org-jupyterlab--wheel-url "1.2.3")
-                 "https://github.com/asanchez75/jupyter-org/releases/download/v1.2.3/jupyter_org-1.2.3-py3-none-any.whl")))
+                 "https://github.com/asanchez75/org-jupyterlab/releases/download/v1.2.3/jupyter_org-1.2.3-py3-none-any.whl")))
 
 (ert-deftest org-jupyterlab-test-dist-info-version ()
   (should (equal (org-jupyterlab--dist-info-version

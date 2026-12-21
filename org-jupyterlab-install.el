@@ -53,7 +53,7 @@ It is created on first use if it does not exist."
 
 (defun org-jupyterlab--wheel-url (version)
   "URL of the jupyter-org wheel of VERSION, on its GitHub release."
-  (format "https://github.com/asanchez75/jupyter-org/releases/download/v%s/jupyter_org-%s-py3-none-any.whl"
+  (format "https://github.com/asanchez75/org-jupyterlab/releases/download/v%s/jupyter_org-%s-py3-none-any.whl"
           version version))
 
 (defun org-jupyterlab--dist-info-version (dir)

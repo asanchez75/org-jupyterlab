@@ -6,7 +6,7 @@
 ;; Version: 0.1.4
 ;; Package-Requires: ((emacs "29.1") (jupyter "1.0") (org "9.6"))
 ;; Keywords: outlines, processes, tools
-;; URL: https://github.com/asanchez75/jupyter-org
+;; URL: https://github.com/asanchez75/org-jupyterlab
 ;; SPDX-License-Identifier: MIT
 
 ;; This file is not part of GNU Emacs.
@@ -33,7 +33,7 @@
 (defgroup org-jupyterlab nil
   "Org files as JupyterLab notebooks (jupyter-org), sharing Emacs's kernel."
   :group 'org
-  :link '(url-link "https://github.com/asanchez75/jupyter-org"))
+  :link '(url-link "https://github.com/asanchez75/org-jupyterlab"))
 
 (defconst org-jupyterlab-version "0.1.4"
   "Version of this package, and of the jupyter-org release it installs.

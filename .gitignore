@@ -1,9 +1,10 @@
 .venv/
-labextension/node_modules/
-labextension/lib/
-jupyter_org/labextensions/
+jupyterlab/labextension/node_modules/
+jupyterlab/labextension/lib/
+jupyterlab/jupyter_org/labextensions/
 __pycache__/
 .pytest_cache/
 *.egg-info/
 .ipynb_checkpoints/
 *.elc
+jupyterlab/dist/
