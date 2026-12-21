@@ -36,7 +36,7 @@ Each [GitHub release](https://github.com/asanchez75/jupyter-org/releases) has a
 wheel with the server extension and the browser extension, enabled on install:
 
 ```sh
-pip install https://github.com/asanchez75/jupyter-org/releases/download/v0.1.2/jupyter_org-0.1.2-py3-none-any.whl
+pip install https://github.com/asanchez75/jupyter-org/releases/download/v0.1.3/jupyter_org-0.1.3-py3-none-any.whl
 ```
 
 Nothing else is needed: go to [Check that it is active](#check-that-it-is-active).

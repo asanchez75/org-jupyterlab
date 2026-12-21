@@ -9,7 +9,7 @@ phase, before the contents manager is created.
 from .manager import OrgContentsManager, SyncOrgContentsManager, with_org_support
 from .orgnb import reads, writes
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"
 __all__ = ["reads", "writes", "OrgContentsManager", "SyncOrgContentsManager", "with_org_support"]
 
 
