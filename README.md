@@ -20,10 +20,25 @@ Emacs (emacs-jupyter) ──edits──▶  notes.org  ◀──opens/saves─�
 
 ## Install
 
+### From a release
+
+Each [GitHub release](https://github.com/asanchez75/jupyter-org/releases) has a
+wheel with the server extension and the browser extension, enabled on install:
+
+```sh
+pip install https://github.com/asanchez75/jupyter-org/releases/download/v0.1.0/jupyter_org-0.1.0-py3-none-any.whl
+```
+
+Releases are built by `.github/workflows/build.yml` when a `v*` tag is pushed:
+tests, wheel and sdist, a check of the wheel contents, a smoke test in a clean
+environment, then the release.
+
 ### 1. Build the browser extension
 
-The built extension is not committed. Build it once after cloning, and again
-after changing the TypeScript. The build needs JupyterLab on `PATH`:
+The built extension is not committed. `pip install <repo>` (step 2) builds it
+automatically, and the build fails if it is missing. To run from the clone
+without installing, build it once after cloning, and again after changing the
+TypeScript. The build needs JupyterLab on `PATH`:
 
 ```sh
 cd labextension && npm install && npm run build && cd ..
@@ -139,7 +154,9 @@ ln -sfn "$PWD/jupyter_org/labextensions/jupyter-org" .venv/share/jupyter/labexte
 ```
 
 An editable install does not install the `etc/jupyter` config file, so the
-extension is enabled on the command line.
+extension is enabled on the command line. Every build of the package also
+builds the browser extension (Node.js needed); set `SKIP_JUPYTER_BUILDER=1` to
+skip that, e.g. to run only the Python tests.
 
 - TypeScript changes: `npm run build` in `labextension/`, then reload the page.
 - Python changes: restart the server.

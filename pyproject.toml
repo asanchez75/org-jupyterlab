@@ -1,5 +1,6 @@
 [build-system]
-requires = ["hatchling"]
+# jupyterlab provides `jupyter labextension build`, run by the build hook.
+requires = ["hatchling>=1.21", "hatch-jupyter-builder>=0.10", "jupyterlab>=4.0,<5"]
 build-backend = "hatchling.build"
 
 [project]
@@ -7,14 +8,50 @@ name = "jupyter-org"
 version = "0.1.0"
 description = "Open Org-mode files as Jupyter notebooks, parsed directly (no .ipynb, no conversion step)"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.9"
+classifiers = [
+  "Framework :: Jupyter",
+  "Framework :: Jupyter :: JupyterLab",
+  "Framework :: Jupyter :: JupyterLab :: 4",
+  "Framework :: Jupyter :: JupyterLab :: Extensions",
+  "Framework :: Jupyter :: JupyterLab :: Extensions :: Prebuilt",
+  "Programming Language :: Python :: 3",
+]
 dependencies = ["jupyter_server>=2.0", "nbformat>=5.0"]
 
 [project.optional-dependencies]
 test = ["pytest", "pytest-asyncio"]
 
+[project.urls]
+Homepage = "https://github.com/asanchez75/jupyter-org"
+
 [tool.hatch.build.targets.wheel]
 packages = ["jupyter_org"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/jupyter_org", "/jupyter-config", "/labextension", "/tests", "/LICENSE", "/README.md"]
+exclude = ["/labextension/node_modules", "/labextension/lib", "/jupyter_org/labextensions"]
+
+# Build the JupyterLab extension (npm install + npm run build in labextension/)
+# as part of every wheel build, and fail if it is missing: a wheel without it
+# would serve .org files but render them as Markdown. Set
+# SKIP_JUPYTER_BUILDER=1 to skip it (e.g. to run the Python tests only).
+[tool.hatch.build.hooks.jupyter-builder]
+dependencies = ["hatch-jupyter-builder>=0.10"]
+build-function = "hatch_jupyter_builder.npm_builder"
+ensured-targets = [
+  "jupyter_org/labextensions/jupyter-org/package.json",
+  "jupyter_org/labextensions/jupyter-org/static/style.js",
+]
+
+[tool.hatch.build.hooks.jupyter-builder.build-kwargs]
+path = "labextension"
+build_cmd = "build"
+npm = ["npm"]
+source_dir = "labextension/src"
+build_dir = "jupyter_org/labextensions/jupyter-org"
 
 [tool.hatch.build.targets.wheel.shared-data]
 "jupyter_org/labextensions" = "share/jupyter/labextensions"
