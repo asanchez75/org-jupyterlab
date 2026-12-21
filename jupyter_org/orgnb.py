@@ -35,6 +35,7 @@ The notebook follows Org's own element model (org-element / the Org manual):
 from __future__ import annotations
 
 import base64
+import copy
 import hashlib
 import json
 import re
@@ -83,6 +84,9 @@ VERBATIM_BLOCKS = {"src", "example", "export", "comment", "verse"}
 NOWEB_REF = re.compile(r"<<[^ \t\n](?:[^\n]*?[^ \t\n])?>>")
 # org-babel-noweb-p, context :eval
 NOWEB_EVAL = {"yes", "no-export", "strip-export", "eval", "strip-tangle"}
+NAME_KW = re.compile(r"^[ \t]*#\+name:", re.I)
+# Header arguments emacs-jupyter needs to run a block in the right kernel.
+SESSION_ARGS = (":session", ":kernel", ":async")
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
 # Org escapes lines starting with "*" or "#+" (optionally already preceded by
@@ -108,7 +112,7 @@ KEY = "org"  # metadata namespace
 
 # An "attacher" stores binary output (e.g. a PNG) next to the Org file and
 # returns the link target to write.  Signature: (data, extension) -> target.
-Attacher = Callable[[bytes, str], str]
+Attacher = Callable[..., str]  # (data, extension[, file]) -> link target
 # A "loader" resolves an Org link target to image bytes, or None.
 Loader = Callable[[str], Optional[bytes]]
 
@@ -335,21 +339,50 @@ def parse_header_arguments(string: Optional[str]) -> list[tuple[str, Optional[st
     return [(k, v) for k, v in out if k.startswith(":")]
 
 
+# org-babel-common-header-args-w-values: mutually exclusive :results values
+RESULTS_GROUPS = [
+    {"file", "list", "vector", "table", "scalar", "verbatim"},
+    {"raw", "html", "latex", "org", "code", "pp", "drawer", "link", "graphics"},
+    {"replace", "silent", "none", "discard", "append", "prepend"},
+    {"output", "value"},
+]
+# org-babel-default-header-args, as far as Jupyter is concerned
+DEFAULT_PARAMS = [(":results", "replace")]
+
+
 def merge_params(*sources) -> dict:
     """org-babel-merge-params, for what Jupyter needs: a later value of a
     key replaces an earlier one; ``:var`` accumulates (a var of the same
-    name is replaced)."""
+    name is replaced); ``:results`` values accumulate, a new value replacing
+    only the values of its own exclusive group."""
     merged: dict = {}
     for source in sources:
         for key, value in source or []:
             key = key.lower()
-            if key == ":var":
+            if key == ":results":
+                results = merged.setdefault(":results", [])
+                for v in (value or "").split():
+                    group = next((g for g in RESULTS_GROUPS if v in g), set())
+                    results[:] = [r for r in results if r not in group and r != v] + [v]
+            elif key == ":var":
                 if value:
                     name = re.match(r"^([^=\s]+)", value)
                     merged.setdefault(":var", {})[name[1] if name else value] = value
             else:
                 merged[key] = value
     return merged
+
+
+def _generate_file_param(name: Optional[str], params: dict) -> None:
+    """org-babel-generate-file-param: the final ``:file`` (``:output-dir``
+    prepended; or ``<name>.<file-ext>`` when only ``:file-ext`` is given)."""
+    file, ext, out_dir = params.get(":file"), params.get(":file-ext"), params.get(":output-dir")
+    def in_dir(f: str) -> str:
+        return (out_dir.rstrip("/") + "/" + f) if out_dir else f
+    if file:
+        params[":file"] = in_dir(file)
+    elif name and ext:
+        params[":file"] = in_dir(f"{name}.{ext}")
 
 
 def _never_evaluated(params: dict) -> bool:
@@ -484,11 +517,15 @@ def scan(lines: list[str]) -> dict:
                 headers.insert(0, h["args"])
             k -= 1
         params = merge_params(
+            DEFAULT_PARAMS,
             parse_header_arguments(inherited("header-args", ch)),
             parse_header_arguments(inherited("header-args:" + lang.lower(), ch)) if lang else [],
             parse_header_arguments(b["args"]),
             *[parse_header_arguments(h) for h in headers],
         )
+        name = next((m["v"].strip() for m in (re.match(r"^[ \t]*#\+name:[ \t]*(?P<v>.*)$", lines[j], re.I)
+                                               for j in range(k + 1, begin)) if m), None)
+        _generate_file_param(name, params)
         blocks[begin] = {"end": end, "lang": lang, "params": params,
                          "commented": bool(ch and ch[-1][2])}
     blocks[None] = {"params": merge_params(parse_header_arguments(inherited("header-args", []))),
@@ -628,6 +665,20 @@ def reads(text: str, load: Optional[Loader] = None) -> nbformat.NotebookNode:
                 org["kind"] = "markdown-src"
                 cell = new_markdown_cell("\n".join(src), metadata={KEY: org})
             else:
+                params = blocks[i]["params"]
+                handling = [r for r in params.get(":results", []) if r in RESULTS_GROUPS[2]]
+                if handling and handling[-1] != "replace":
+                    org["results_handling"] = handling[-1]
+                if params.get(":file"):
+                    org["file"] = params[":file"]
+                # Session arguments set on this block itself (not inherited):
+                # a new cell typed next to it gets them, so emacs-jupyter
+                # runs it in the same session.
+                own = merge_params(parse_header_arguments(begin["args"]),
+                                   *[parse_header_arguments(h["args"]) for h in map(HEADER_KW.match, affiliated) if h])
+                own = {k: own[k] for k in SESSION_ARGS if own.get(k)}
+                if own:
+                    org["session_args"] = own
                 outputs = []
                 if kw_idx is not None:
                     raw = lines[kw_idx + 1:res_end]
@@ -678,7 +729,7 @@ def _wrap_block(org: dict, source: str, default_begin: str) -> list[str]:
     if verbatim and verbatim["source"] == source:
         return [*org.get("affiliated", []), begin, *verbatim["lines"], end]
     lines = source.split("\n") if source else []
-    if org.get("begin") is None and lines and lines[-1] == "":
+    if (org.get("begin") is None or org.get("new")) and lines and lines[-1] == "":
         lines.pop()  # new cell typed in Jupyter: a final newline is not a blank line
     body = [(indent + escape(l)) if l else "" for l in lines]
     return [*org.get("affiliated", []), begin, *body, end]
@@ -695,17 +746,28 @@ def _cell_lines(cell, primary: str, attach: Optional[Attacher], load: Optional[L
     if kind != "code":
         source = source.rstrip("\n")
         return source.split("\n") if source else []
-    if not org and not source.strip() and not cell.get("outputs"):
+    if (not org or org.get("new")) and not source.strip() and not cell.get("outputs"):
         return []  # blank cell created in Jupyter (e.g. by Shift+Enter): not worth a block
 
     out = _wrap_block(org, source, f"#+begin_src {primary}")
 
     outputs = cell.get("outputs") or []
     raw = org.get("results_raw")
+    handling = org.get("results_handling", "replace")
+    if org.get("file") and attach is not None:
+        attach = _attach_to(attach, org["file"])
     if raw is not None and _normalize(results_to_outputs(raw, load)) == _normalize(outputs):
         res = raw  # unchanged since read: keep the exact original text
+    elif handling in ("silent", "none", "discard"):
+        res = raw  # Babel inserts no results: whatever the file had stays
     elif outputs:
-        res = outputs_to_results(outputs, attach) or None
+        new = outputs_to_results(outputs, attach) or None
+        if new and raw and handling == "append":
+            res = raw + new   # org-babel-insert-result: after the existing result
+        elif new and raw and handling == "prepend":
+            res = new + raw
+        else:
+            res = new
     else:
         res = None  # outputs cleared in Jupyter -> results removed
     if res is not None:
@@ -714,12 +776,58 @@ def _cell_lines(cell, primary: str, attach: Optional[Attacher], load: Optional[L
     return out
 
 
+def _attach_to(attach: Attacher, file: str) -> Attacher:
+    """An attacher that stores the (first) image at the block's ``:file``."""
+    def attach_file(data: bytes, ext: str) -> str:
+        return attach(data, ext, file)  # type: ignore[call-arg]
+    return attach_file
+
+
+def _new_block_begin(primary: str, session_args: dict) -> str:
+    args = " ".join(f"{k} {v}" for k, v in session_args.items())
+    return f"#+begin_src {primary}" + (f" {args}" if args else "")
+
+
+def _deduplicate(cells: list, primary: str) -> list:
+    """Cells as Org will be written: a block copied in Jupyter (split, copy and
+    paste) keeps its header line but not the original's ``#+name`` or results,
+    since Org names must be unique; a new block gets its neighbour's session
+    arguments."""
+    out, names = [], set()
+    session = [((c.get("metadata") or {}).get(KEY) or {}).get("session_args")
+               if c.get("cell_type") == "code" and ((c.get("metadata") or {}).get(KEY) or {}).get("begin")
+               else None for c in cells]
+    for i, cell in enumerate(cells):
+        org = (cell.get("metadata") or {}).get(KEY) or {}
+        if cell.get("cell_type") == "code" and not org.get("begin"):
+            near = next((session[j] for j in list(range(i - 1, -1, -1)) + list(range(i + 1, len(cells)))
+                         if session[j] is not None), None)
+            if near:
+                cell = copy.deepcopy(cell)
+                o = cell.setdefault("metadata", {}).setdefault(KEY, {})
+                o.update(begin=_new_block_begin(primary, near), new=True)
+        elif org.get("begin"):
+            own = [l for l in org.get("affiliated", []) if NAME_KW.match(l)]
+            key = tuple(l.split(":", 1)[1].strip() for l in own)
+            if own and key in names:
+                cell = copy.deepcopy(cell)
+                o = cell["metadata"][KEY]
+                o["affiliated"] = [l for l in o.get("affiliated", []) if not NAME_KW.match(l)]
+                o.pop("results_raw", None)
+                if o.get("results_keyword"):
+                    o["results_keyword"] = "#+RESULTS:"
+            elif own:
+                names.add(key)
+        out.append(cell)
+    return out
+
+
 def writes(nb, attach: Optional[Attacher] = None, load: Optional[Loader] = None) -> str:
     """Serialize a notebook (as produced by :func:`reads`, or edited) to Org."""
     meta = (nb.get("metadata") or {}).get(KEY) or {}
     primary = meta.get("primary_lang") or DEFAULT_LANG
     lines: list[str] = []
-    for cell in nb.get("cells", []):
+    for cell in _deduplicate(list(nb.get("cells", [])), primary):
         org = (cell.get("metadata") or {}).get(KEY) or {}
         cl = _cell_lines(cell, primary, attach, load)
         if not cl:
@@ -760,7 +868,15 @@ def make_attacher(org_dir: Path, root: Path, subdir: str = ".ob-jupyter") -> Att
     """Store outputs content-addressed in ``org_dir/subdir`` (emacs-jupyter layout)."""
     root = root.resolve()
 
-    def attach(data: bytes, ext: str) -> str:
+    def attach(data: bytes, ext: str, file: Optional[str] = None) -> str:
+        if file:
+            # The block's :file, relative to the Org file, as Babel writes it.
+            target = (org_dir / Path(file).expanduser()).resolve()
+            if not target.is_relative_to(root):
+                raise PermissionError(f"refusing to write outputs outside the server root: {target}")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+            return file
         d = (org_dir / subdir).resolve()
         if not d.is_relative_to(root):
             raise PermissionError(f"refusing to write outputs outside the server root: {d}")

@@ -373,3 +373,104 @@ def test_org_results_read_back_as_text_org(tmp_path):
     (out,) = orgnb.reads(text).cells[0].outputs
     assert out.data["text/org"] == "Some *bold* text"
     assert orgnb.writes(orgnb.reads(text)) == text
+
+
+# ---------------------------------- :results handling and :file, as Babel ----
+RESULTS_CASES = {
+    "default": ("#+begin_src jupyter-python\n1\n#+end_src\n", "replace", None),
+    "silent": ("#+begin_src jupyter-python :results silent\n1\n#+end_src\n", "silent", None),
+    "file_level_output_block_append": (
+        "#+PROPERTY: header-args :results output\n#+begin_src jupyter-python :results append\n1\n#+end_src\n",
+        "append", None),
+    "block_overrides_same_group": (
+        "#+PROPERTY: header-args :results append\n#+begin_src jupyter-python :results prepend\n1\n#+end_src\n",
+        "prepend", None),
+    "file": ("#+begin_src jupyter-python :file plot.png\n1\n#+end_src\n", "replace", "plot.png"),
+    "file_output_dir": ("#+begin_src jupyter-python :output-dir figs :file plot.png\n1\n#+end_src\n",
+                        "replace", "figs/plot.png"),
+    "file_ext_name": ("#+name: chart\n#+begin_src jupyter-python :file-ext svg\n1\n#+end_src\n",
+                      "replace", "chart.svg"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(RESULTS_CASES))
+def test_results_params_agree_with_org(name, org_oracle, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # org-babel-generate-file-param creates :output-dir
+    text, handling, file = RESULTS_CASES[name]
+    (b,) = org_oracle(text)
+    assert handling in b["results"].split() and b["file"] == file
+    (cell,) = [c for c in orgnb.reads(text).cells if c.cell_type == "code"]
+    org = cell.metadata.org
+    assert org.get("results_handling", "replace") == handling and org.get("file") == file
+
+
+def _rerun(text, outputs, **kw):
+    nb = orgnb.reads(text)
+    nb.cells[0].outputs = outputs
+    return orgnb.writes(nb, **kw)
+
+
+def test_results_silent_keeps_what_the_file_had():
+    text = "#+begin_src jupyter-python :results silent\n1\n#+end_src\n\n#+RESULTS:\n: old\n"
+    assert _rerun(text, [nbformat.v4.new_output("stream", name="stdout", text="new\n")]) == text
+    bare = "#+begin_src jupyter-python :results silent\n1\n#+end_src\n"
+    assert _rerun(bare, [nbformat.v4.new_output("stream", name="stdout", text="new\n")]) == bare
+
+
+def test_results_append_and_prepend():
+    new = [nbformat.v4.new_output("stream", name="stdout", text="new\n")]
+    text = "#+begin_src jupyter-python :results append\n1\n#+end_src\n\n#+RESULTS:\n: old\n"
+    assert _rerun(text, new).endswith("#+RESULTS:\n: old\n: new\n")
+    text = text.replace("append", "prepend")
+    assert _rerun(text, new).endswith("#+RESULTS:\n: new\n: old\n")
+
+
+def test_file_param_names_the_image(tmp_path):
+    png = base64.b64encode(b"\x89PNG data").decode()
+    text = "#+begin_src jupyter-python :output-dir figs :file plot.png\n1\n#+end_src\n"
+    out = _rerun(text, [nbformat.v4.new_output("display_data", data={"image/png": png})],
+                 attach=orgnb.make_attacher(tmp_path, tmp_path))
+    assert out.endswith("#+RESULTS:\n[[file:figs/plot.png]]\n")
+    assert (tmp_path / "figs" / "plot.png").read_bytes() == b"\x89PNG data"
+
+
+def test_file_param_cannot_escape_root(tmp_path):
+    root = tmp_path / "root"
+    root.mkdir()
+    text = "#+begin_src jupyter-python :file ../../evil.png\n1\n#+end_src\n"
+    png = base64.b64encode(b"\x89PNG").decode()
+    with pytest.raises(PermissionError):
+        _rerun(text, [nbformat.v4.new_output("display_data", data={"image/png": png})],
+               attach=orgnb.make_attacher(root, root))
+
+
+# -------------------------------------------- cells created in Jupyter ----
+def test_split_cell_does_not_duplicate_name_or_results():
+    text = ("#+name: calc\n#+begin_src jupyter-python :session s\na = 1\nb = 2\n#+end_src\n\n"
+            "#+RESULTS: calc\n: 2\n")
+    nb = orgnb.reads(text)
+    second = copy.deepcopy(nb.cells[0])          # what JupyterLab's split does
+    nb.cells[0].source, second.source = "a = 1", "b = 2"
+    nb.cells[0].outputs, second.outputs = [], []
+    nb.cells.insert(1, second)
+    out = orgnb.writes(nb)
+    assert out.count("#+name: calc") == 1 and "#+RESULTS: calc\n: 2" not in out
+    assert "#+begin_src jupyter-python :session s\nb = 2\n#+end_src" in out
+    assert orgnb.writes(orgnb.reads(out)) == out
+
+
+def test_new_cell_gets_the_neighbours_own_session_arguments():
+    text = "#+begin_src jupyter-python :session py :kernel python3 :results output\n1\n#+end_src\n"
+    nb = orgnb.reads(text)
+    nb.cells.append(nbformat.v4.new_code_cell("2"))
+    assert orgnb.writes(nb).endswith(
+        "#+begin_src jupyter-python :session py :kernel python3\n2\n#+end_src\n")
+
+
+def test_new_cell_relies_on_inherited_arguments_when_the_file_sets_them():
+    text = "#+PROPERTY: header-args:jupyter-python :session py\n\n#+begin_src jupyter-python\n1\n#+end_src\n"
+    nb = orgnb.reads(text)
+    nb.cells.append(nbformat.v4.new_code_cell("2"))
+    assert orgnb.writes(nb).endswith("#+begin_src jupyter-python\n2\n#+end_src\n")
+    nb.cells.append(nbformat.v4.new_code_cell(""))        # an empty new cell is still not written
+    assert orgnb.writes(nb).endswith("#+begin_src jupyter-python\n2\n#+end_src\n")

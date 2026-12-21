@@ -117,9 +117,73 @@ const processor = unified()
   .use(fixFileLinks)
   .use(rehypeStringify, { allowDangerousHtml: true });
 
+const escapeHtml = (t: string) =>
+  t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/**
+ * Inline Babel syntax that uniorg does not parse, rewritten as Org export
+ * snippets: an inline src block (org-element: "src_LANG[ARGS]{BODY}" at a
+ * word start, braces balanced, on one line) shows as inline code, like a
+ * listing; "{{{results(VALUE)}}}" expands to VALUE, as Babel's results
+ * macro does. Text inside blocks is left alone.
+ */
+export function inlineBabel(source: string): string {
+  let block: string | null = null;
+  return source
+    .split('\n')
+    .map(line => {
+      const begin = line.match(/^[ \t]*#\+begin_(\S+)/i);
+      if (block) {
+        if (new RegExp(`^[ \\t]*#\\+end_${block}[ \\t]*$`, 'i').test(line)) {
+          block = null;
+        }
+        return line;
+      }
+      if (begin) {
+        block = begin[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return line;
+      }
+      return inlineSrc(line).replace(/\{\{\{results\((.*?)\)\}\}\}/g, '$1');
+    })
+    .join('\n');
+}
+
+function inlineSrc(line: string): string {
+  const re = /(^|[^\w])src_([^ \t\n[{]+)(\[([^\]\n]*)\])?\{/g;
+  let out = '';
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(line))) {
+    const open = re.lastIndex - 1;
+    let depth = 0;
+    let close = -1;
+    for (let i = open; i < line.length; i++) {
+      if (line[i] === '{') {
+        depth++;
+      } else if (line[i] === '}' && --depth === 0) {
+        close = i;
+        break;
+      }
+    }
+    if (close < 0) {
+      continue; // unbalanced: not an inline src block
+    }
+    const lang = m[2];
+    const args = m[4] ? ` ${m[4]}` : '';
+    const body = line.slice(open + 1, close);
+    const code =
+      `<code class="org-inline-src" title="${escapeHtml(lang + args)}">` +
+      `${escapeHtml(body).replace(/@@/g, '&#64;&#64;')}</code>`;
+    out += line.slice(last, m.index) + m[1] + `@@html:${code}@@`;
+    last = close + 1;
+    re.lastIndex = close + 1;
+  }
+  return out + line.slice(last);
+}
+
 /** Convert Org text to (unsanitized) HTML. */
 export function orgToHtml(source: string): string {
-  return String(processor.processSync(source));
+  return String(processor.processSync(inlineBabel(source)));
 }
 
 /** Org headlines (`* Title`, `** TODO Sub :tag:`) with their 0-based line. */

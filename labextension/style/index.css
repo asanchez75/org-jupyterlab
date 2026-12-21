@@ -83,3 +83,8 @@
 .jp-RenderedHTMLCommon .org-src-listing > pre {
   margin-top: 0;
 }
+
+/* Inline src block (src_lang{...}): inline code, like a listing. */
+.jp-RenderedHTMLCommon code.org-inline-src {
+  border-bottom: 1px dotted var(--jp-border-color1);
+}

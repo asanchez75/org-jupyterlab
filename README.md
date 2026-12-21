@@ -197,6 +197,33 @@ order: `text/org`, SVG, JPEG, PNG, HTML, Markdown, LaTeX, then plain text.
 Output types Org can't hold (Plotly, widget views) are not stored, as in
 emacs-jupyter. A widget keeps only its text form.
 
+**Results** follow the block's resolved `:results` (merged by group, as
+Babel does):
+- `replace` (the default) rewrites them;
+- `silent`, `none` and `discard` leave whatever the file had;
+- `append` and `prepend` add the new result after or before the existing
+  one.
+
+`:file` (with `:output-dir`, or `:file-ext` plus the block's `#+name`)
+decides where an image is written. Other images go to `.ob-jupyter/`.
+Neither can be written outside the server root.
+
+**Cells made in JupyterLab:**
+- A copied or split cell keeps the block's header line, but not its
+  `#+name` or results, because Org names must be unique.
+- A new cell gets the `:session`/`:kernel`/`:async` arguments its
+  neighbour sets on its own begin line, so emacs-jupyter runs it in the
+  same session. Arguments inherited from `#+PROPERTY` aren't copied.
+
+**Not runnable in JupyterLab:** `#+CALL:` lines and inline
+`src_lang{…}` code. They render as Org shows them: the call line with its
+result, and inline code followed by its `{{{results(…)}}}` value.
+
+**Unsaved state:** JupyterLab writes kernel metadata into a notebook when
+a kernel connects. Org never stores that, so an Org notebook only shows
+as unsaved when something written to the file has changed. Autosave
+therefore doesn't rewrite untouched files.
+
 In Org notebooks, the cell-type menu calls prose cells **Org**, not
 "Markdown", because that's what they hold.
 

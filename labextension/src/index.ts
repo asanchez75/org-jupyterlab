@@ -15,7 +15,9 @@ import {
   IToolbarWidgetRegistry
 } from '@jupyterlab/apputils';
 import { IEditorServices } from '@jupyterlab/codeeditor';
+import * as nbformat from '@jupyterlab/nbformat';
 import {
+  INotebookModel,
   INotebookTracker,
   INotebookWidgetFactory,
   Notebook,
@@ -82,6 +84,57 @@ class OrgContentFactory extends NotebookPanel.ContentFactory {
   }
 }
 const FACTORY = 'Org Notebook';
+
+/**
+ * What the Org file stores of a notebook: cells (type, text, Org metadata,
+ * outputs without execution counts) and the notebook's Org metadata.
+ * Kernel metadata (kernelspec, language_info), cell ids and execution
+ * counts are not written to Org.
+ */
+function orgFingerprint(model: INotebookModel): string {
+  const nb = model.toJSON() as nbformat.INotebookContent;
+  const outputs = (cell: nbformat.ICell) =>
+    ((cell as nbformat.ICodeCell).outputs ?? []).map(o => {
+      const { execution_count, metadata, ...rest } = o as any;
+      return rest;
+    });
+  return JSON.stringify({
+    org: (nb.metadata as any)?.org ?? null,
+    cells: nb.cells.map(c => [
+      c.cell_type,
+      c.source,
+      (c.metadata as any)?.org ?? null,
+      outputs(c)
+    ])
+  });
+}
+
+/**
+ * JupyterLab marks a notebook unsaved when a kernel connects, because it
+ * writes the kernel's metadata into it. An Org file never stores that, so
+ * for an Org notebook the change is not an edit: keep the notebook clean
+ * unless what Org stores differs from what was last loaded or saved.
+ * (Otherwise autosave rewrites untouched files.)
+ */
+function dirtyOnlyWhenOrgChanges(panel: NotebookPanel): void {
+  const { context } = panel;
+  const model = context.model;
+  let saved = orgFingerprint(model);
+  const remember = () => {
+    saved = orgFingerprint(model);
+  };
+  context.saveState.connect((_, state) => {
+    if (state === 'completed') {
+      remember();
+    }
+  });
+  context.fileChanged.connect(remember); // reverted or reloaded from disk
+  model.stateChanged.connect((_, change) => {
+    if (change.name === 'dirty' && change.newValue && orgFingerprint(model) === saved) {
+      model.dirty = false;
+    }
+  });
+}
 
 /** A translator whose bundles return ``labels[msgid]`` for those msgids. */
 function relabel(translator: ITranslator, labels: Record<string, string>): ITranslator {
@@ -209,6 +262,7 @@ const plugin: JupyterFrontEndPlugin<void> = {
     // command (run cell, restart kernel, shortcuts...) applies to them.
     factory.widgetCreated.connect((_, panel) => {
       void (tracker as NotebookTracker).add(panel);
+      void panel.context.ready.then(() => dirtyOnlyWhenOrgChanges(panel));
     });
 
     // The notebook tracker saves every panel it holds in the workspace with
