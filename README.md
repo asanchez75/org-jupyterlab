@@ -15,10 +15,18 @@ Emacs (emacs-jupyter) ──edits──▶  notes.org  ◀──opens/saves─�
 ## Requirements
 
 - JupyterLab 4 or Jupyter Notebook 7
-- Node.js and npm, to build the browser extension
+- Node.js and npm, only to install from a clone (to build the browser extension)
 - Emacs with Org, only for the comparison tests
 
 ## Install
+
+There are three ways to install. Pick one:
+
+| Route | Needs Node.js | Use it to |
+|---|---|---|
+| [From a release](#from-a-release) | no | use the extension |
+| [From a clone](#from-a-clone) | yes | use the latest code or your changes |
+| [From a clone, without installing](#from-a-clone-without-installing) | yes | point an existing JupyterLab at the clone |
 
 ### From a release
 
@@ -33,24 +41,15 @@ Releases are built by `.github/workflows/build.yml` when a `v*` tag is pushed:
 tests, wheel and sdist, a check of the wheel contents, a smoke test in a clean
 environment, then the release.
 
-### 1. Build the browser extension
+Nothing else is needed: go to [Check that it is active](#check-that-it-is-active).
 
-The built extension is not committed. `pip install <repo>` (step 2) builds it
-automatically, and the build fails if it is missing. To run from the clone
-without installing, build it once after cloning, and again after changing the
-TypeScript. The build needs JupyterLab on `PATH`:
+### From a clone
 
-```sh
-cd labextension && npm install && npm run build && cd ..
-```
-
-This writes `jupyter_org/labextensions/jupyter-org/`.
-
-### 2. Install the package
-
-In the commands below, `<repo>` is the path to your clone. An installed package
-enables itself through `etc/jupyter/jupyter_server_config.d/jupyter_org.json`
-and installs the browser extension, so no flags are needed.
+In the commands below, `<repo>` is the path to your clone. Installing builds
+the browser extension automatically (Node.js and npm must be on `PATH`), and
+fails if it cannot. An installed package enables itself through
+`etc/jupyter/jupyter_server_config.d/jupyter_org.json` and installs the
+browser extension, so no flags are needed.
 
 Into an existing environment (pip, conda, venv):
 
@@ -76,9 +75,18 @@ uv tool install --with <repo> --with-executables-from notebook jupyterlab
 This puts `jupyter-lab` and `jupyter-notebook` on `PATH`, but not `jupyter`.
 After updating the clone, run the same command with `--force`.
 
-### Alternative: run from the clone without installing
+### From a clone, without installing
 
-Point an existing JupyterLab 4 or Notebook 7 at the clone:
+First build the browser extension. It is not committed: build it once after
+cloning, and again after changing the TypeScript. The build needs JupyterLab
+on `PATH`:
+
+```sh
+cd labextension && npm install && npm run build && cd ..
+```
+
+This writes `jupyter_org/labextensions/jupyter-org/`. Then point an existing
+JupyterLab 4 or Notebook 7 at the clone:
 
 ```sh
 REPO=/path/to/jupyter-org
