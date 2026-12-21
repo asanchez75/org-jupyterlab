@@ -127,9 +127,10 @@ jupyter_org | extension was successfully linked.
 jupyter_org: serving .org files as notebooks (on AsyncLargeFileManager)
 ```
 
-### Configuration
+### Configuration (optional)
 
-In `jupyter_server_config.py` (the values shown are the defaults):
+The extension works as installed. To change its defaults, set these options
+in `jupyter_server_config.py` (the values shown are the defaults):
 
 ```python
 c.OrgContentsManager.org_extensions = [".org"]
