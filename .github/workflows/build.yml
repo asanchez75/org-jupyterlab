@@ -26,6 +26,30 @@ jobs:
       - name: Run the tests
         run: python -m pytest -q tests
 
+  emacs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Emacs
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends emacs-nox
+      - name: Install emacs-jupyter (org-jupyterlab's dependency) from MELPA
+        run: |
+          emacs -Q --batch --eval "(progn
+            (require 'package)
+            (add-to-list 'package-archives '(\"melpa\" . \"https://melpa.org/packages/\") t)
+            (package-initialize)
+            (package-refresh-contents)
+            (package-install 'jupyter))"
+      - name: Byte-compile org-jupyterlab (warnings are errors)
+        run: |
+          emacs -Q --batch -L emacs --eval "(progn (package-initialize)
+            (setq byte-compile-error-on-warn t))" \
+            -f batch-byte-compile emacs/*.el
+      - name: Run the org-jupyterlab tests
+        run: |
+          emacs -Q --batch -L emacs -L emacs/test -f package-initialize \
+            -l org-jupyterlab-test -f ert-run-tests-batch-and-exit
+
   build:
     runs-on: ubuntu-24.04
     steps:
@@ -69,7 +93,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, build]
+    needs: [test, emacs, build]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
