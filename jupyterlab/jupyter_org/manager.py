@@ -20,9 +20,10 @@ from __future__ import annotations
 
 import hmac
 import os
-from pathlib import Path
+from pathlib import Path, PurePath
 
 import nbformat
+from jupyter_server.base.handlers import AuthenticatedFileHandler
 from jupyter_server.services.contents.filemanager import (
     AsyncFileContentsManager,
     FileContentsManager,
@@ -31,7 +32,8 @@ from jupyter_server.services.contents.largefilemanager import (
     AsyncLargeFileManager,
     LargeFileManager,
 )
-from traitlets import Bool, List, Unicode
+from tornado.web import StaticFileHandler
+from traitlets import Bool, List, Unicode, default
 from traitlets.config import Configurable
 
 from . import orgnb
@@ -52,6 +54,21 @@ def _recording(load: orgnb.Loader, seen: dict) -> orgnb.Loader:
     return wrapped
 
 
+class OrgFilesHandler(AuthenticatedFileHandler):
+    """Serves /files/, with the images of ``org_output_dir``.
+
+    Org text cells show images from their files, and Jupyter does not serve
+    files in a hidden directory such as ``.ob-jupyter``.
+    """
+
+    def validate_absolute_path(self, root: str, absolute_path: str) -> str:
+        path = os.path.relpath(absolute_path, os.path.abspath(root))
+        if self.contents_manager._is_org_image(path):
+            # Tornado's checks (inside root, a file), not the hidden-file one.
+            return StaticFileHandler.validate_absolute_path(self, root, absolute_path)
+        return super().validate_absolute_path(root, absolute_path)
+
+
 class _OrgMixin(Configurable):
     org_extensions = List(
         Unicode(), default_value=[".org"], config=True,
@@ -67,6 +84,22 @@ class _OrgMixin(Configurable):
         ".ob-jupyter", config=True,
         help="Directory (relative to the Org file) where image outputs are stored.",
     )
+
+    @default("files_handler_class")
+    def _files_handler_class_default(self):
+        handler = super()._files_handler_class_default()
+        return OrgFilesHandler if handler is AuthenticatedFileHandler else handler
+
+    def _is_org_image(self, path: str) -> bool:
+        """Whether ``path`` is an image right in an ``org_output_dir``."""
+        p = PurePath(path)
+        out = PurePath(self.org_output_dir).parts
+        folder = p.parent.parts
+        if not out or folder[-len(out):] != out:
+            return False
+        visible = (*folder[:-len(out)], p.name)
+        return (p.suffix.lower() in orgnb.IMAGE_EXT
+                and not any(part.startswith(".") for part in visible))
 
     def _is_org(self, path: str) -> bool:
         return os.path.splitext(str(path))[1].lower() in self.org_extensions

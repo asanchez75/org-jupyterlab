@@ -127,6 +127,7 @@ class OrgContentFactory extends NotebookPanel.ContentFactory {
   constructor(
     options: Notebook.ContentFactory.IOptions,
     private readonly _orgRendermime: (
+      base: IRenderMimeRegistry,
       listings: () => IListingInfo[]
     ) => IRenderMimeRegistry
   ) {
@@ -159,11 +160,13 @@ class OrgContentFactory extends NotebookPanel.ContentFactory {
       return cell;
     }
     // Each prose cell renders with its own facts about the src blocks it
-    // holds (inherited arguments, why a block does not run).
+    // holds (inherited arguments, why a block does not run). It is based on
+    // the notebook's registry, whose resolver finds local images and links.
     const model = options.model;
     const cell = super.createMarkdownCell({
       ...options,
       rendermime: this._orgRendermime(
+        options.rendermime,
         () => (model.getMetadata('org') as IOrgCellMeta | undefined)?.listings ?? []
       )
     });
@@ -342,7 +345,8 @@ const plugin: JupyterFrontEndPlugin<void> = {
 
     const contentFactory = new OrgContentFactory(
       { editorFactory: editorServices.factoryService.newInlineEditor },
-      listings => rendermime.clone({ markdownParser: createOrgParser(languages, listings) })
+      (base, listings) =>
+        base.clone({ markdownParser: createOrgParser(languages, listings) })
     );
 
     const factory = new NotebookWidgetFactory({

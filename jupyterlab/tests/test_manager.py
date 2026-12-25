@@ -2,10 +2,13 @@
 
 import asyncio
 import json
+import logging
+import types
 
 import nbformat
 import pytest
 from nbformat.sign import MemorySignatureStore, NotebookNotary
+from tornado.web import HTTPError
 
 from jupyter_org import OrgContentsManager, SyncOrgContentsManager
 
@@ -226,3 +229,33 @@ def test_ipynb_trust_unchanged(cm):
     assert trusted(cm, "real.ipynb") is False
     run(cm.trust_notebook("real.ipynb"))
     assert trusted(cm, "real.ipynb") is True
+
+
+def files_path(cm, tmp_path, path):
+    """The file /files/PATH serves; HTTPError if it is refused."""
+    f = tmp_path / path
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(b"x")
+    cls = cm.files_handler_class
+    handler = cls.__new__(cls)
+    handler.application = types.SimpleNamespace(
+        settings={"contents_manager": cm, "serverapp": None})
+    handler.request = types.SimpleNamespace(path=f"/files/{path}")
+    handler.default_filename = None
+    handler._log = logging.getLogger("t")
+    return handler.validate_absolute_path(str(tmp_path), str(f))
+
+
+@pytest.mark.parametrize("path", [
+    ".ob-jupyter/a.png", "sub/.ob-jupyter/a.svg", "plain.txt"])
+def test_images_of_the_output_dir_are_served(cm, tmp_path, path):
+    assert files_path(cm, tmp_path, path) == str(tmp_path / path)
+
+
+@pytest.mark.parametrize("path", [
+    ".env", ".secret/a.png", ".ob-jupyter/a.txt", ".ob-jupyter/.a.png",
+    ".secret/.ob-jupyter/a.png", ".ob-jupyter/deep/a.png"])
+def test_other_hidden_files_are_not_served(cm, tmp_path, path):
+    with pytest.raises(HTTPError) as e:
+        files_path(cm, tmp_path, path)
+    assert e.value.status_code == 404
