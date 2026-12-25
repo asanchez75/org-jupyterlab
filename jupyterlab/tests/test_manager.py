@@ -241,6 +241,7 @@ def files_path(cm, tmp_path, path):
     handler.application = types.SimpleNamespace(
         settings={"contents_manager": cm, "serverapp": None})
     handler.request = types.SimpleNamespace(path=f"/files/{path}")
+    handler.path = path
     handler.default_filename = None
     handler._log = logging.getLogger("t")
     return handler.validate_absolute_path(str(tmp_path), str(f))
