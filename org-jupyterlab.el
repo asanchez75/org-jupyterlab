@@ -3,7 +3,7 @@
 ;; Copyright (C) 2026 Adam Sanchez
 
 ;; Author: Adam Sanchez
-;; Version: 0.1.4
+;; Version: 0.1.5
 ;; Package-Requires: ((emacs "29.1") (jupyter "1.0") (org "9.6"))
 ;; Keywords: outlines, processes, tools
 ;; URL: https://github.com/asanchez75/org-jupyterlab
@@ -35,7 +35,7 @@
   :group 'org
   :link '(url-link "https://github.com/asanchez75/org-jupyterlab"))
 
-(defconst org-jupyterlab-version "0.1.4"
+(defconst org-jupyterlab-version "0.1.5"
   "Version of this package, and of the jupyter-org release it installs.
 The two are released together, from the same repository.")
 

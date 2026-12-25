@@ -24,7 +24,7 @@ repository's [releases](https://github.com/asanchez75/org-jupyterlab/releases).
 The wheel also installs without Emacs:
 
 ```sh
-pip install https://github.com/asanchez75/org-jupyterlab/releases/download/v0.1.4/jupyter_org-0.1.4-py3-none-any.whl
+pip install https://github.com/asanchez75/org-jupyterlab/releases/download/v0.1.5/jupyter_org-0.1.5-py3-none-any.whl
 ```
 
 ## Installing

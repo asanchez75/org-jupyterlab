@@ -1,6 +1,6 @@
 {
   "name": "jupyter-org",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Open .org files in the JupyterLab notebook editor (needs the jupyter_org server contents manager)",
   "license": "BSD-3-Clause",
   "main": "lib/index.js",
