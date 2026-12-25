@@ -55,9 +55,71 @@ Create its session, with a KERNEL kernel, if there is none."
                     (jupyter-api-request server "POST" "api" "sessions"
                                          :path path :type "notebook"
                                          :name (file-name-nondirectory path)
-                                         :kernel (list :name kernel)))
+                                         :kernel
+                                         (list :name
+                                               ;; KERNEL may be a prefix, as in :kernel.
+                                               (jupyter-kernelspec-name
+                                                (jupyter-guess-kernelspec
+                                                 kernel (jupyter-kernelspecs server))))))
                 :kernel)
      :id)))
+
+(defun org-jupyterlab--connect (ws path kernel)
+  "Make emacs-jupyter use JupyterLab's kernel for PATH in WS.
+Give it the server's token, and start a KERNEL kernel if PATH has none."
+  (let* ((session (org-jupyterlab--session-name (plist-get (cdr ws) :port) path))
+         (server (org-jupyterlab--server ws))
+         (id (org-jupyterlab--lab-kernel ws path kernel)))
+    (unless (equal id (jupyter-server-kernel-id-from-name server path))
+      ;; The browser's kernel for this file changed (or is new): forget
+      ;; any Emacs client of the old one, then name the current one so
+      ;; that ob-jupyter connects to it instead of starting its own.
+      (maphash (lambda (key _client)
+                 (when (string-prefix-p (concat session "-") key)
+                   (remhash key org-babel-jupyter-session-clients)))
+               org-babel-jupyter-session-clients)
+      (jupyter-server-name-kernel server id path)))
+  (when (and org-jupyterlab-auto-revert buffer-file-name)
+    (auto-revert-mode 1)))
+
+(defun org-jupyterlab--before-initiate (args)
+  "Connect a workspace session before emacs-jupyter opens it.
+ARGS are those of `org-babel-jupyter-initiate-session-by-key': (SESSION
+PARAMS).  Recent versions of Org evaluate :session before they set
+`org-babel-current-src-block-location' when a block runs with `C-c C-c',
+so `org-jupyterlab-session' can't tell that the block is executing: it
+returns the name without connecting, with port 0 if no workspace runs."
+  (pcase-let ((`(,session ,params) args))
+    (if (not (and (stringp session)
+                  (string-match "\\`/jpy:localhost#\\([0-9]+\\):\\(.+\\)\\'" session)))
+        args
+      (let* ((port (string-to-number (match-string 1 session)))
+             (path (match-string 2 session))
+             (file (buffer-file-name (buffer-base-buffer)))
+             (ws (if (and (zerop port) file)
+                     (org-jupyterlab--workspace-or-start file)
+                   (cl-find-if (lambda (ws) (and (org-jupyterlab--live-p ws)
+                                                 (eql port (plist-get (cdr ws) :port))))
+                               org-jupyterlab--workspaces))))
+        (when (and ws (zerop port))
+          (setq path (file-relative-name file (car ws))
+                session (org-jupyterlab--session-name (plist-get (cdr ws) :port) path)
+                params (cons (cons :session session) params)))
+        (when ws
+          (org-jupyterlab--connect ws path (or (alist-get :kernel params)
+                                               org-jupyterlab-default-kernel)))
+        (list session params)))))
+
+(advice-add 'org-babel-jupyter-initiate-session-by-key
+            :filter-args #'org-jupyterlab--before-initiate)
+
+(defun org-jupyterlab--workspace-or-start (file)
+  "The workspace containing FILE; ask for one and start it if there is none."
+  (or (org-jupyterlab--workspace file)
+      (org-jupyterlab-start-server
+       (org-jupyterlab--read-root
+        (format "Start a workspace for %s: " (file-name-nondirectory file))
+        file))))
 
 ;;;###autoload
 (defun org-jupyterlab-session (&optional kernel)
@@ -67,28 +129,13 @@ KERNEL is the kernel to start if the file has none yet; it defaults to
   (let* ((file (or (buffer-file-name (buffer-base-buffer))
                    (user-error "org-jupyterlab: the Org buffer has no file")))
          (executing (bound-and-true-p org-babel-current-src-block-location))
-         (ws (or (org-jupyterlab--workspace file)
-                 (and executing
-                      (org-jupyterlab-start-server
-                       (org-jupyterlab--read-root
-                        (format "Start a workspace for %s: " (file-name-nondirectory file))
-                        file)))))
+         (ws (if executing
+                 (org-jupyterlab--workspace-or-start file)
+               (org-jupyterlab--workspace file)))
          (path (if ws (file-relative-name file (car ws)) (file-name-nondirectory file)))
          (session (org-jupyterlab--session-name (if ws (plist-get (cdr ws) :port) 0) path)))
     (when (and ws executing)
-      (let* ((server (org-jupyterlab--server ws))
-             (id (org-jupyterlab--lab-kernel ws path (or kernel org-jupyterlab-default-kernel))))
-        (unless (equal id (jupyter-server-kernel-id-from-name server path))
-          ;; The browser's kernel for this file changed (or is new): forget
-          ;; any Emacs client of the old one, then name the current one so
-          ;; that ob-jupyter connects to it instead of starting its own.
-          (maphash (lambda (key _client)
-                     (when (string-prefix-p (concat session "-") key)
-                       (remhash key org-babel-jupyter-session-clients)))
-                   org-babel-jupyter-session-clients)
-          (jupyter-server-name-kernel server id path)))
-      (when org-jupyterlab-auto-revert
-        (auto-revert-mode 1)))
+      (org-jupyterlab--connect ws path (or kernel org-jupyterlab-default-kernel)))
     session))
 
 (provide 'org-jupyterlab-session)

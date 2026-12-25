@@ -155,7 +155,26 @@
                   (should (equal (org-jupyterlab-session)
                                  (format "/jpy:localhost#%d:sub/n.org"
                                          (plist-get (cdr ws) :port)))))
-              (kill-buffer))))
+              (kill-buffer)))
+          ;; Org may evaluate :session before it says that a block runs:
+          ;; the token and the kernel must be set when the session opens.
+          (let* ((file (expand-file-name "late.org" root))
+                 (server (org-jupyterlab--server ws))
+                 session args)
+            (oset server auth 'ask)
+            (write-region "" nil file)
+            (with-current-buffer (find-file-noselect file)
+              (unwind-protect
+                  (progn
+                    (setq session (org-jupyterlab-session))
+                    (should (eq (oref server auth) 'ask))
+                    (setq args (org-jupyterlab--before-initiate
+                                (list session '((:kernel . "python")))))
+                    (should (equal (car args) session)))
+                (kill-buffer)))
+            (should (consp (oref server auth)))
+            (should (equal (jupyter-server-kernel-id-from-name server "late.org")
+                           (org-jupyterlab--lab-kernel ws "late.org" "python3")))))
       (delete-process squatter)
       (when ws
         (org-jupyterlab-stop root)
